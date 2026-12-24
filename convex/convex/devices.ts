@@ -538,15 +538,57 @@ export const getDeviceSummaries = query({
     const user = await requireUser(ctx, args.token);
     const device = await viewable(ctx, user, args.deviceId);
 
-    const days = args.days ?? 7;
+    // Only 7 days are kept, so a longer range reads the same rows.
+    const days = Math.min(Math.max(args.days ?? 7, 1), 7);
     const sinceMs = Date.now() - days * 24 * 3600 * 1000;
 
-    return await ctx.db
+    const rows = await ctx.db
       .query("summaries")
       .withIndex("by_device_time", (q) =>
         q.eq("deviceId", args.deviceId).gte("minuteTs", sinceMs)
       )
       .order("asc")
       .collect();
+    return chartPoints(rows, days);
   },
 });
+
+// History chart: a computer on all week has ~10k minutes, over Convex's 8192-item limit for a
+// returned array, so the screen showed "no data". Above HISTORY_MAX_POINTS the minutes are merged
+// into equal time buckets: averages averaged, peaks kept as the maximum.
+const HISTORY_MAX_POINTS = 2000;
+type SummaryRow = Doc<"summaries">;
+export function chartPoints(rows: SummaryRow[], days: number) {
+  if (rows.length <= HISTORY_MAX_POINTS) return rows;
+  const stepMs = Math.ceil((days * 24 * 60) / HISTORY_MAX_POINTS) * 60_000;
+  const mean = (xs: (number | undefined)[]) => {
+    const v = xs.filter((x): x is number => x !== undefined);
+    return v.length ? Math.round((v.reduce((s, x) => s + x, 0) / v.length) * 10) / 10 : undefined;
+  };
+  const max = (xs: (number | undefined)[]) => {
+    const v = xs.filter((x): x is number => x !== undefined);
+    return v.length ? Math.max(...v) : undefined;
+  };
+  const buckets = new Map<number, SummaryRow[]>();
+  for (const r of rows) {
+    const key = Math.floor(r.minuteTs / stepMs) * stepMs;
+    const list = buckets.get(key);
+    if (list) list.push(r);
+    else buckets.set(key, [r]);
+  }
+  return [...buckets.entries()].map(([minuteTs, b]) => ({
+    deviceId: b[0].deviceId,
+    minuteTs,
+    cpuUtilAvg: mean(b.map((r) => r.cpuUtilAvg))!,
+    cpuUtilMax: max(b.map((r) => r.cpuUtilMax))!,
+    ramPctAvg: mean(b.map((r) => r.ramPctAvg))!,
+    ramPctMax: max(b.map((r) => r.ramPctMax))!,
+    cpuTempAvg: mean(b.map((r) => r.cpuTempAvg)),
+    cpuTempMax: max(b.map((r) => r.cpuTempMax)),
+    gpuTempMax: max(b.map((r) => r.gpuTempMax)),
+    gpuUtilAvg: mean(b.map((r) => r.gpuUtilAvg)),
+    batteryPct: b[b.length - 1].batteryPct,
+    // Minutes merged into this point: the app adds them up for "Total uptime".
+    minutes: b.length,
+  }));
+}
