@@ -10,7 +10,7 @@ import java.net.InetAddress
 
 /** Shared pieces of the calls the app makes to Convex's HTTP API. */
 object ConvexHttp {
-    const val CLOUD_URL = "https://tidy-newt-65.convex.cloud"
+    val CLOUD_URL: String = com.pcmonitor.app.BuildConfig.CONVEX_URL
 
     private const val TAG = "ConvexHttp"
 

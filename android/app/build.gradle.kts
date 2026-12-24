@@ -52,6 +52,10 @@ android {
         versionCode = versionName!!.split(".").map(String::toInt).let { (x, y, z) -> x * 10000 + y * 100 + z }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Backend URL. Release builds always use prod; a debug build can point at a local or dev
+        // deployment with `-PconvexUrl=http://127.0.0.1:3210` (for testing on the emulator).
+        buildConfigField("String", "CONVEX_URL", "\"https://tidy-newt-65.convex.cloud\"")
     }
 
     buildTypes {
@@ -63,6 +67,9 @@ android {
             )
         }
         debug {
+            (project.findProperty("convexUrl") as String?)?.let {
+                buildConfigField("String", "CONVEX_URL", "\"$it\"")
+            }
         }
     }
 
@@ -77,6 +84,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
