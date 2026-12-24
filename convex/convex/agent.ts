@@ -381,7 +381,10 @@ export const pushSummaries = mutation({
     }
     await ctx.db.patch(device._id, { lastSeenAt: now, lastSummaryAt: now, online: true });
     if (newestStored) {
-      await refreshLatestFromSummary(ctx, device._id, newestStored.summary, now);
+      // A backlog from an old outage must not be shown as the current reading.
+      if (newest - newestStored.minute <= 2 * MINUTE_MS) {
+        await refreshLatestFromSummary(ctx, device._id, newestStored.summary, now);
+      }
       await evaluateSummary(ctx, device, newestStored.summary);
     }
     return { stored, skipped, tooSoon: false };

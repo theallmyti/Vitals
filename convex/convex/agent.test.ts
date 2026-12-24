@@ -420,3 +420,21 @@ test("widget freshness: with no live readings, each summary refreshes `latest`; 
   // RAM detail follows the minute's 50 % (the app computes RAM % from it).
   expect(row.ram).toEqual({ usedPct: 50, detail: { used: 8, free: 8, total: 16, swapUsed: 1, swapTotal: 4 } });
 });
+
+test("widget freshness: a backlog of old minutes does not become the current reading", async () => {
+  const { t } = await setup();
+  const old = Date.now() - 3 * 60 * 60_000; // three hours ago
+  await t.mutation(api.agent.pushSummaries, {
+    secretHash: HASH, sentAt: Date.now(),
+    summaries: [{ minuteTs: old, ...SUMMARY }, { minuteTs: old + 60_000, ...SUMMARY }],
+  });
+  expect(await t.run((ctx) => ctx.db.query("summaries").collect())).toHaveLength(2);
+  expect(await t.run((ctx) => ctx.db.query("latest").collect())).toHaveLength(0);
+
+  vi.advanceTimersByTime(60_000);
+  await t.mutation(api.agent.pushSummaries, {
+    secretHash: HASH, sentAt: Date.now(),
+    summaries: [{ minuteTs: Date.now() - 60_000, ...SUMMARY, cpuUtilAvg: 33 }],
+  });
+  expect((await t.run((ctx) => ctx.db.query("latest").collect()))[0]?.cpu.util).toBe(33);
+});
