@@ -72,14 +72,19 @@ class PCMonitorApplication : Application() {
         CoroutineScope(Dispatchers.Default).launch {
             var lastAt = 0L
             var lastCount = -1
-            devRepo.devices.collect { list ->
-                val now = android.os.SystemClock.elapsedRealtime()
-                if (list.size != lastCount || now - lastAt >= 5_000L) {
-                    lastAt = now
-                    lastCount = list.size
-                    com.pcmonitor.app.widget.DevicesWidget.render(this@PCMonitorApplication, list)
+            var lastState: com.pcmonitor.app.data.repository.DeviceListState? = null
+            // The list state too: "loaded, no computers" must replace "Loading…" even though the
+            // (empty) list itself didn't change.
+            kotlinx.coroutines.flow.combine(devRepo.devices, devRepo.listState) { list, state -> list to state }
+                .collect { (list, state) ->
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (list.size != lastCount || state != lastState || now - lastAt >= 5_000L) {
+                        lastAt = now
+                        lastCount = list.size
+                        lastState = state
+                        com.pcmonitor.app.widget.DevicesWidget.render(this@PCMonitorApplication, list)
+                    }
                 }
-            }
         }
 
         // Automatically start the realistic 1-second simulation loop
