@@ -193,8 +193,10 @@ export const dispatchAlertPush = internalAction({
   },
 });
 
-// Test action to send a ping push notification to the user's phone right now
-export const testPushToAll = action({
+// Sends a test push to every registered phone of every user. Internal: only the deployment owner
+// can run it (`npx convex run fcm:testPushToAll`). It used to be public, so anyone could spam
+// every user's phone. Users test their own phones with `sendTestPush`.
+export const testPushToAll = internalAction({
   args: {},
   handler: async (ctx) => {
     const sa = getServiceAccount();
