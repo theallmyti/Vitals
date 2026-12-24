@@ -177,7 +177,7 @@ class MockAlertRepository(
                     AlertSeverity.OFFLINE,
                     AlertCategory.DEVICE_OFFLINE,
                     "Device Offline",
-                    "Monitored device is unreachable."
+                    "No data for ${maxOf(3, Math.round(value))} minutes. It may be turned off, asleep or disconnected."
                 )
                 else -> Quadruple(
                     AlertSeverity.INFO,

@@ -86,7 +86,9 @@ export default defineSchema({
   })
     .index("by_secretHash", ["secretHash"])
     .index("by_user", ["userId"])
-    .index("by_user_hostname", ["userId", "hostname"]),
+    .index("by_user_hostname", ["userId", "hostname"])
+    // Offline check (alerts.checkOffline): devices still marked online, oldest first.
+    .index("by_online_seen", ["online", "lastSeenAt"]),
 
   // Open pairing codes (docs/Flow.md §3). Confirmed rows keep the device link for the agent.
   pairingRequests: defineTable({
@@ -173,6 +175,8 @@ export default defineSchema({
     ramPct: v.optional(v.number()),
     // Alert when a drive has less than this % free (default for drives without their own row).
     diskFreePct: v.optional(v.number()),
+    // Offline alerts (FR-44). Account-wide row only; missing means on.
+    offlineAlerts: v.optional(v.boolean()),
   })
     .index("by_user", ["userId"])
     .index("by_device", ["deviceId"])

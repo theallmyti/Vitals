@@ -31,6 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material.icons.filled.PowerOff
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -327,6 +330,56 @@ fun ThresholdSettingsScreen(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                 }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Section: Offline alerts (account-wide, saved right away)
+            Text(
+                text = "Offline Alerts",
+                fontFamily = PixelFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = ArcadeYellow
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CreamBackground)
+                    .border(2.dp, CreamBorder, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.PowerOff, contentDescription = null, tint = CreamText, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Alert when a computer goes offline",
+                        fontFamily = ReadableFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = CreamText
+                    )
+                    Text(
+                        text = "After 3 minutes without data. Applies to all your computers; turn off if your laptop often sleeps.",
+                        fontFamily = ReadableFontFamily,
+                        fontSize = 11.sp,
+                        color = CreamText.copy(alpha = 0.75f),
+                        lineHeight = 15.sp
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = viewModel.offlineAlerts,
+                    onCheckedChange = { viewModel.setOfflineAlertsEnabled(it) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = PixelGreen)
+                )
+            }
+            viewModel.offlineFeedback?.let {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(text = it, fontFamily = ReadableFontFamily, fontSize = 12.sp, color = PixelGreen)
             }
 
             if (viewModel.saveFeedback != null) {

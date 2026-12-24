@@ -1,8 +1,11 @@
-// Scheduled jobs (docs/Architecture.md §3.1). Offline check and canary come in Tasks 11 and 19.
+// Scheduled jobs (docs/Architecture.md §3.1). Canary comes in Task 19.
 import { cronJobs } from "convex/server";
 import { internal } from "./_generated/api";
 
 const crons = cronJobs();
+
+// FR-44: computers that stopped sending summaries get an offline alert (alerts.checkOffline).
+crons.interval("offline check", { minutes: 1 }, internal.alerts.checkOffline, {});
 
 // FR-50: keep 7 days of summaries.
 crons.daily("delete old summaries", { hourUTC: 21, minuteUTC: 30 }, internal.summaries.deleteOld, {});

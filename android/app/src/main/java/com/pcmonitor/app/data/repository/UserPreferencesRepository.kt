@@ -367,7 +367,26 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun resetThresholds(): Boolean = saveThresholds(90f, 85f, 90f, 10f)
 
     /** Values stored on the server (what alerts use), or null when unavailable. */
-    data class ServerThresholds(val cpu: Float?, val gpu: Float?, val ram: Float?, val disk: Float?, val isCustom: Boolean)
+    data class ServerThresholds(
+        val cpu: Float?, val gpu: Float?, val ram: Float?, val disk: Float?, val isCustom: Boolean,
+        /** Account-wide; only in the answer for the global scope. Missing means on. */
+        val offlineAlerts: Boolean = true,
+    )
+
+    /** Account-wide switch for "computer went offline" alerts (server default: on). */
+    suspend fun setOfflineAlertsInConvex(enabled: Boolean): Boolean {
+        val token = getSessionToken()
+        if (token.isNullOrBlank()) return false
+        return withContext(Dispatchers.IO) {
+            try {
+                val args = JSONObject().put("token", token).put("offlineAlerts", enabled)
+                isConvexSuccess(ConvexHttp.request("mutation", "devices:updateThresholds", args))
+            } catch (e: Exception) {
+                android.util.Log.e("UserPreferencesRepo", "Failed to save offline alerts: ${e.message}")
+                false
+            }
+        }
+    }
 
     suspend fun fetchThresholdsFromConvex(deviceId: String?): ServerThresholds? {
         val token = getSessionToken()
@@ -382,7 +401,10 @@ class UserPreferencesRepository(private val context: Context) {
                 val v = env.optJSONObject("value")
                 if (env.optString("status") != "success" || v == null) return@withContext null
                 fun num(k: String) = if (v.has(k) && !v.isNull(k)) v.getDouble(k).toFloat() else null
-                ServerThresholds(num("cpuTempC"), num("gpuTempC"), num("ramPct"), num("diskFreePct"), v.optBoolean("isCustom", false))
+                ServerThresholds(
+                    num("cpuTempC"), num("gpuTempC"), num("ramPct"), num("diskFreePct"), v.optBoolean("isCustom", false),
+                    offlineAlerts = v.optBoolean("offlineAlerts", true),
+                )
             } catch (e: Exception) {
                 null
             }

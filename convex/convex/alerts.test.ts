@@ -205,3 +205,48 @@ test("disk alerts repeat once a day, not every 15 minutes; limits are saved as w
   alerts = await t.query(api.devices.getMyAlerts, { token });
   expect(alerts.filter((a) => a.type === "disk")).toHaveLength(2);
 });
+
+test("offline: a computer silent for 3 minutes gets one alert per outage; back online resets (FR-44, T-31)", async () => {
+  const t = convexTest(schema, modules);
+  const { token, deviceId } = await userWithDevice(t);
+  await push(t, CALM);
+  const offline = async () => (await t.query(api.devices.getMyAlerts, { token })).filter((a) => a.type === "offline");
+
+  vi.advanceTimersByTime(2 * 60_000);
+  await t.mutation(internal.alerts.checkOffline, {});
+  expect(await offline()).toHaveLength(0); // 2 minutes: still online
+
+  vi.advanceTimersByTime(2 * 60_000);
+  await t.mutation(internal.alerts.checkOffline, {});
+  expect(await offline()).toHaveLength(1);
+  expect((await t.run((ctx) => ctx.db.get(deviceId)))?.online).toBe(false);
+
+  vi.advanceTimersByTime(60_000);
+  await t.mutation(internal.alerts.checkOffline, {});
+  expect(await offline()).toHaveLength(1); // still the same outage: no repeat
+
+  await push(t, CALM); // back online
+  expect((await t.run((ctx) => ctx.db.get(deviceId)))?.online).toBe(true);
+  vi.advanceTimersByTime(4 * 60_000);
+  await t.mutation(internal.alerts.checkOffline, {});
+  expect(await offline()).toHaveLength(2); // a new outage alerts again
+});
+
+test("offline: alerts can be turned off account-wide; long-dead computers are marked without an alert", async () => {
+  const t = convexTest(schema, modules);
+  const { token, deviceId } = await userWithDevice(t);
+  await push(t, CALM);
+  await t.mutation(api.devices.updateThresholds, { token, offlineAlerts: false });
+  await expect(t.mutation(api.devices.updateThresholds, { token, deviceId, offlineAlerts: false })).rejects.toThrow(/account-wide/);
+  vi.advanceTimersByTime(4 * 60_000);
+  await t.mutation(internal.alerts.checkOffline, {});
+  expect((await t.query(api.devices.getMyAlerts, { token })).filter((a) => a.type === "offline")).toHaveLength(0);
+  expect((await t.run((ctx) => ctx.db.get(deviceId)))?.online).toBe(false);
+
+  await t.mutation(api.devices.updateThresholds, { token, offlineAlerts: true });
+  await push(t, CALM);
+  vi.advanceTimersByTime(2 * 60 * 60_000); // checked only after 2 hours (e.g. first run after deploy)
+  await t.mutation(internal.alerts.checkOffline, {});
+  expect((await t.query(api.devices.getMyAlerts, { token })).filter((a) => a.type === "offline")).toHaveLength(0);
+  expect((await t.run((ctx) => ctx.db.get(deviceId)))?.online).toBe(false);
+});

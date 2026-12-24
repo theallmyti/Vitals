@@ -343,11 +343,16 @@ export const updateThresholds = mutation({
     gpuTempC: v.optional(v.number()),
     ramPct: v.optional(v.number()),
     diskFreePct: v.optional(v.number()),
+    // Account-wide only (sent without deviceId).
+    offlineAlerts: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const user = await requireUserAndTouch(ctx, args.token);
     if (args.diskFreePct !== undefined && !(args.diskFreePct >= 1 && args.diskFreePct <= 90)) {
       throw new ConvexError("disk threshold out of range");
+    }
+    if (args.offlineAlerts !== undefined && args.deviceId) {
+      throw new ConvexError("offline alerts are an account-wide setting");
     }
 
     if (args.deviceId) {
@@ -373,6 +378,7 @@ export const updateThresholds = mutation({
     if (args.gpuTempC !== undefined) patch.gpuTempC = Math.round(args.gpuTempC);
     if (args.ramPct !== undefined) patch.ramPct = Math.round(args.ramPct);
     if (args.diskFreePct !== undefined) patch.diskFreePct = Math.round(args.diskFreePct);
+    if (args.offlineAlerts !== undefined) patch.offlineAlerts = args.offlineAlerts;
 
     if (existing) {
       await ctx.db.patch(existing._id, patch);

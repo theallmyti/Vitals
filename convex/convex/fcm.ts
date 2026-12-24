@@ -156,6 +156,10 @@ export const dispatchAlertPush = internalAction({
         title = `${deviceName} · RAM Usage High`;
         body = `Memory utilization is above ${Math.round(alert.threshold ?? 0)}%`;
         break;
+      case "offline":
+        title = `${deviceName} · Offline`;
+        body = `No data for ${Math.max(3, Math.round(alert.value ?? 3))} minutes. It may be turned off, asleep or disconnected. You can turn these alerts off in Alert settings.`;
+        break;
       case "disk":
         title = `${deviceName} · Low Disk Space (${alert.drive ?? "Drive"})`;
         body = `Free space is below ${Math.round(alert.threshold ?? 0)}% (only ${Math.round(alert.value ?? 0)}% left). You can change this in Alert settings.`;

@@ -275,7 +275,7 @@ export const pushSummary = mutation({
       throw new ConvexError("summary sent too soon");
     }
     await storeSummary(ctx, device._id, serverMinute(now), summary);
-    await ctx.db.patch(device._id, { lastSeenAt: now, lastSummaryAt: now });
+    await ctx.db.patch(device._id, { lastSeenAt: now, lastSummaryAt: now, online: true });
     await evaluateSummary(ctx, device, summary);
   },
 });
@@ -333,7 +333,7 @@ export const pushSummaries = mutation({
       stored++;
       if (!newestStored || minute >= newestStored.minute) newestStored = { minute, summary };
     }
-    await ctx.db.patch(device._id, { lastSeenAt: now, lastSummaryAt: now });
+    await ctx.db.patch(device._id, { lastSeenAt: now, lastSummaryAt: now, online: true });
     if (newestStored) await evaluateSummary(ctx, device, newestStored.summary);
     return { stored, skipped, tooSoon: false };
   },

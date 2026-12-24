@@ -39,6 +39,24 @@ class ThresholdSettingsViewModel(
 
     var saveFeedback by mutableStateOf<String?>(null)
 
+    // Account-wide "computer went offline" alerts; saved as soon as the switch is flipped.
+    var offlineAlerts by mutableStateOf(true)
+    var offlineFeedback by mutableStateOf<String?>(null)
+
+    fun setOfflineAlertsEnabled(enabled: Boolean) {
+        val before = offlineAlerts
+        offlineAlerts = enabled
+        offlineFeedback = null
+        viewModelScope.launch {
+            if (preferencesRepository.setOfflineAlertsInConvex(enabled)) {
+                offlineFeedback = if (enabled) "Offline alerts on." else "Offline alerts off."
+            } else {
+                offlineAlerts = before
+                offlineFeedback = "Couldn't reach Vitals. Try again when online."
+            }
+        }
+    }
+
     // Per Drive Settings (one device): drives with their own limit, as saved on the server, and
     // the edits not saved yet. A drive missing from the map uses the device's disk default.
     val driveLimits = mutableStateMapOf<String, Float>()
@@ -59,6 +77,9 @@ class ThresholdSettingsViewModel(
 
     init {
         loadThresholdsForSelection(selectedDeviceId)
+        viewModelScope.launch {
+            preferencesRepository.fetchThresholdsFromConvex(null)?.let { offlineAlerts = it.offlineAlerts }
+        }
     }
 
     fun selectDevice(deviceId: String?) {

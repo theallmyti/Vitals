@@ -126,7 +126,14 @@ fun AlertItem(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 val detailText = if (alert.value != null) {
-                    "${alert.deviceName} · ${alert.value.toInt()}${if (alert.category == AlertCategory.RAM_USAGE) "%" else "°C"}"
+                    val v = alert.value.toInt()
+                    val shown = when (alert.category) {
+                        AlertCategory.RAM_USAGE -> "$v%"
+                        AlertCategory.DISK_SPACE -> "$v% free"
+                        AlertCategory.DEVICE_OFFLINE -> "no data for ${maxOf(3, v)} min"
+                        else -> "$v°C"
+                    }
+                    "${alert.deviceName} · $shown"
                 } else {
                     alert.deviceName
                 }
