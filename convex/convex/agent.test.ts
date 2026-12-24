@@ -381,3 +381,42 @@ describe("pushSummaries (offline backlog)", () => {
     ).rejects.toThrow(/process value out of range/);
   });
 });
+
+test("widget freshness: with no live readings, each summary refreshes `latest`; live data wins while fresh", async () => {
+  const { t } = await setup();
+  const latest = async () => (await t.run((ctx) => ctx.db.query("latest").collect()))[0];
+  const disks = [{ name: "C:\\", freeGB: 50, freePct: 25 }];
+
+  // No live row yet: the summary creates one (totals worked out from free %).
+  await t.mutation(api.agent.pushSummary, { secretHash: HASH, minuteTs: 0, ...SUMMARY, cpuTempAvg: 61, disks });
+  let row = await latest();
+  expect(row.cpu).toEqual({ util: 20, packageTemp: 61 });
+  expect(row.ram.usedPct).toBe(50);
+  expect(row.disks).toEqual([{ name: "C:\\", freeGB: 50, totalGB: 200 }]);
+  expect(row.ts).toBe(Date.now());
+
+  // Someone opens the app: live readings come in; a summary in the same 45 s leaves them alone.
+  vi.advanceTimersByTime(30_000);
+  await t.mutation(api.agent.pushLatest, {
+    secretHash: HASH, ts: Date.now(), cpuUtil: 77, ramUsedPct: 66, perCoreUtil: [70, 84],
+    ram: { used: 10.56, free: 5.44, total: 16, swapUsed: 1, swapTotal: 4 },
+    disks: [{ name: "C:\\", totalGB: 256, freeGB: 51 }],
+  });
+  vi.advanceTimersByTime(30_000);
+  await t.mutation(api.agent.pushSummary, { secretHash: HASH, minuteTs: 0, ...SUMMARY, disks });
+  row = await latest();
+  expect(row.cpu.util).toBe(77);
+  expect(row.cpu.perCoreUtil).toEqual([70, 84]);
+
+  // App closed: live readings stop; the next summary replaces the stale snapshot and keeps the
+  // drive's real size from the live reading, dropping the stale per-core list.
+  vi.advanceTimersByTime(60_000);
+  await t.mutation(api.agent.pushSummary, { secretHash: HASH, minuteTs: 0, ...SUMMARY, cpuUtilAvg: 9, disks });
+  row = await latest();
+  expect(row.cpu.util).toBe(9);
+  expect(row.cpu.perCoreUtil).toBeUndefined();
+  expect(row.disks).toEqual([{ name: "C:\\", freeGB: 50, totalGB: 256 }]);
+  expect(row.ts).toBe(Date.now());
+  // RAM detail follows the minute's 50 % (the app computes RAM % from it).
+  expect(row.ram).toEqual({ usedPct: 50, detail: { used: 8, free: 8, total: 16, swapUsed: 1, swapTotal: 4 } });
+});

@@ -739,7 +739,8 @@ class MockDeviceRepository(
                 swapTotalMb = (swapTotalGb * 1024.0).toLong(),
                 speedMhz = ramObj.optInt("speedMhz", 0),
                 type = ramObj.optString("type", ""),
-                topProcesses = topProcsList
+                topProcesses = topProcsList,
+                reportedPercent = ramObj.optDouble("usedPct", 0.0).toFloat()
             )
         } else RamStats()
 

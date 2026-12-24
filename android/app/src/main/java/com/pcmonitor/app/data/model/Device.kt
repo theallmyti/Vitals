@@ -99,10 +99,12 @@ data class RamStats(
     val swapTotalMb: Long = 0,
     val speedMhz: Int = 0,
     val type: String = "",
-    val topProcesses: List<ProcessInfo> = emptyList()
+    val topProcesses: List<ProcessInfo> = emptyList(),
+    /** The % the agent sent (latest.ram.usedPct), for when there's no GB detail. */
+    val reportedPercent: Float = 0f
 ) {
     val usagePercent: Float
-        get() = if (totalMb > 0) (usedMb.toFloat() / totalMb) * 100f else 0f
+        get() = if (totalMb > 0) (usedMb.toFloat() / totalMb) * 100f else reportedPercent
 }
 
 data class ProcessInfo(
