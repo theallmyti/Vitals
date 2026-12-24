@@ -89,6 +89,7 @@ test("viewer: can't change limits, rename or unpair; sees the owner's limits; 'r
   const { code } = await t.mutation(api.sharing.createShareCode, { token: owner, deviceId });
   await t.mutation(api.sharing.redeemShareCode, { token: viewer, code });
   await t.mutation(api.devices.updateThresholds, { token: owner, deviceId, cpuTempC: 70, diskFreePct: 20 });
+  await t.mutation(api.devices.setDiskThreshold, { token: owner, deviceId, drive: "C:\\", minFreePct: 25 });
 
   await expect(t.mutation(api.devices.updateThresholds, { token: viewer, deviceId, cpuTempC: 99 })).rejects.toThrow(/owner/);
   await expect(t.mutation(api.devices.resetDeviceThresholds, { token: viewer, deviceId })).rejects.toThrow(/owner/);
@@ -97,6 +98,8 @@ test("viewer: can't change limits, rename or unpair; sees the owner's limits; 'r
   await expect(t.mutation(api.devices.updateDeviceName, { token: viewer, deviceId, name: "Mine now" })).rejects.toThrow();
   await expect(t.query(api.devices.getDeviceShares, { token: viewer, deviceId })).rejects.toThrow();
   await expect(t.mutation(api.sharing.createShareCode, { token: viewer, deviceId })).rejects.toThrow();
+  // Per-drive limits belong to the computer, so the viewer sees the owner's.
+  expect(await t.query(api.devices.getDiskThresholds, { token: viewer, deviceId })).toEqual([{ drive: "C:\\", minFreePct: 25 }]);
   // The viewer's account-wide limits are theirs to change.
   await t.mutation(api.devices.updateThresholds, { token: viewer, cpuTempC: 95 });
 

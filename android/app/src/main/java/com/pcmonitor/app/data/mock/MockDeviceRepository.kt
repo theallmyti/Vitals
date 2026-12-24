@@ -395,7 +395,7 @@ class MockDeviceRepository(
         convexCall("mutation", "devices:removeDeviceShare", JSONObject().put("deviceId", deviceId).put("userId", userId)).map { }
 
     override suspend fun createShareCode(deviceId: String): Result<com.pcmonitor.app.data.model.ShareCode> =
-        convexCall("mutation", "sharing:createShareCode", JSONObject().put("deviceId", deviceId)).map { v ->
+        convexCall("mutation", "sharing:createShareCode", JSONObject().put("deviceId", deviceId)).mapCatching { v ->
             val o = v as? JSONObject ?: throw Exception("Couldn't make a code. Try again.")
             com.pcmonitor.app.data.model.ShareCode(o.optString("code"), o.optLong("expiresAt"))
         }
@@ -605,8 +605,9 @@ class MockDeviceRepository(
         // Evaluate hardware thresholds in real-time and fire heads-up notifications. Not for a
         // computer shared with this account: its limits are the owner's, and the server already
         // pushes its alerts at those limits (this phone only knows its own).
-        val isShared = _devices.value.find { it.id == queriedId }?.shared == true
-        if (liveStats != null && context != null && userPreferencesRepository != null && !isShared) {
+        // Unknown device (list not loaded yet): don't guess whose limits apply.
+        val ownDevice = _devices.value.find { it.id == queriedId }?.let { !it.shared } == true
+        if (liveStats != null && context != null && userPreferencesRepository != null && ownDevice) {
             try {
                 val cpuLimit = userPreferencesRepository.getDeviceCpuThreshold(queriedId).first()
                 val gpuLimit = userPreferencesRepository.getDeviceGpuThreshold(queriedId).first()

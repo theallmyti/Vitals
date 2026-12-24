@@ -547,7 +547,12 @@ private fun OverviewSection(
     // 3. RAM Usage Card
     val ramPercent = if (isOnline) stats.ram.usagePercent.toInt() else 0
     val ramMainValue = if (isOnline && ramPercent > 0) "$ramPercent%" else "--"
-    val ramSubValue = if (isOnline && stats.ram.totalMb > 0) "${formatGb(stats.ram.usedMb)} / ${formatGb(stats.ram.totalMb)}" else "Device offline"
+    // Online but no GB detail (a reading built from minute summaries): just leave the sizes out.
+    val ramSubValue = when {
+        !isOnline -> "Device offline"
+        stats.ram.totalMb > 0 -> "${formatGb(stats.ram.usedMb)} / ${formatGb(stats.ram.totalMb)}"
+        else -> ""
+    }
     val ramProgress = if (isOnline) stats.ram.usagePercent / 100f else 0f
     CreamBarMetricCard(
         icon = Icons.Default.Memory,
