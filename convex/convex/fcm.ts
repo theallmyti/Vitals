@@ -196,15 +196,17 @@ export const dispatchAlertPush = internalAction({
 // Sends a test push to every registered phone of every user. Internal: only the deployment owner
 // can run it (`npx convex run fcm:testPushToAll`). It used to be public, so anyone could spam
 // every user's phone. Users test their own phones with `sendTestPush`.
+type PushTestResult = { success: boolean; message: string; deliveredTo?: number; totalDevices?: number };
+
 export const testPushToAll = internalAction({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<PushTestResult> => {
     const sa = getServiceAccount();
     if (!sa) {
       throw new Error("FCM_SERVICE_ACCOUNT_JSON is not configured in Convex environment");
     }
 
-    const allTokens = await ctx.runQuery(internal.alerts.getAllPushTokens, {});
+    const allTokens: { fcmToken: string }[] = await ctx.runQuery(internal.alerts.getAllPushTokens, {});
     if (!allTokens || allTokens.length === 0) {
       return { success: false, message: "No registered phone tokens found in database. Make sure you open the app once while logged in." };
     }
@@ -238,13 +240,13 @@ export const sendTestPush = action({
   args: {
     token: v.string(), // user session token
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<PushTestResult> => {
     const sa = getServiceAccount();
     if (!sa) {
       throw new Error("FCM_SERVICE_ACCOUNT_JSON is not configured in Convex environment");
     }
 
-    const userDetails = await ctx.runQuery(internal.alerts.getUserPushTokens, { sessionToken: args.token });
+    const userDetails: { tokens: string[] } | null = await ctx.runQuery(internal.alerts.getUserPushTokens, { sessionToken: args.token });
     if (!userDetails || userDetails.tokens.length === 0) {
       return { success: false, message: "No registered phone tokens found for your user account. Open the Vitals app once while signed in to register your device." };
     }
