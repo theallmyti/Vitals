@@ -368,7 +368,9 @@ class MockDeviceRepository(
                 httpClient.newCall(req).execute().use { resp ->
                     val env = JSONObject(resp.body?.string() ?: "{}")
                     if (env.optString("status") != "success") {
-                        throw Exception("Couldn't reach the server. Try again.")
+                        // A ConvexError's own text is meant for people ("Only the owner can...").
+                        val data = env.opt("errorData")
+                        throw Exception((data as? String)?.takeIf { it.isNotBlank() } ?: "Couldn't reach the server. Try again.")
                     }
                     env.opt("value")
                 }
@@ -391,6 +393,25 @@ class MockDeviceRepository(
 
     override suspend fun removeShare(deviceId: String, userId: String): Result<Unit> =
         convexCall("mutation", "devices:removeDeviceShare", JSONObject().put("deviceId", deviceId).put("userId", userId)).map { }
+
+    override suspend fun createShareCode(deviceId: String): Result<com.pcmonitor.app.data.model.ShareCode> =
+        convexCall("mutation", "sharing:createShareCode", JSONObject().put("deviceId", deviceId)).map { v ->
+            val o = v as? JSONObject ?: throw Exception("Couldn't make a code. Try again.")
+            com.pcmonitor.app.data.model.ShareCode(o.optString("code"), o.optLong("expiresAt"))
+        }
+
+    override suspend fun redeemShareCode(code: String): Result<com.pcmonitor.app.data.model.ShareRedeemed> =
+        convexCall("mutation", "sharing:redeemShareCode", JSONObject().put("code", code)).mapCatching { v ->
+            val o = v as? JSONObject ?: throw Exception("Couldn't check the code. Try again.")
+            if (!o.optBoolean("ok")) throw Exception(o.optString("error").ifBlank { "That code didn't work." })
+            refresh() // show the new computer straight away
+            com.pcmonitor.app.data.model.ShareRedeemed(
+                deviceId = o.optString("deviceId"),
+                name = o.optString("name"),
+                ownerName = if (o.isNull("ownerName")) null else o.optString("ownerName"),
+                alreadyShared = o.optBoolean("alreadyShared"),
+            )
+        }
 
     override suspend fun refresh() {
         // After a cold start (widget worker) the session collector may not have set the user yet.
@@ -581,8 +602,11 @@ class MockDeviceRepository(
             }
         }
 
-        // Evaluate hardware thresholds in real-time and fire heads-up notifications
-        if (liveStats != null && context != null && userPreferencesRepository != null) {
+        // Evaluate hardware thresholds in real-time and fire heads-up notifications. Not for a
+        // computer shared with this account: its limits are the owner's, and the server already
+        // pushes its alerts at those limits (this phone only knows its own).
+        val isShared = _devices.value.find { it.id == queriedId }?.shared == true
+        if (liveStats != null && context != null && userPreferencesRepository != null && !isShared) {
             try {
                 val cpuLimit = userPreferencesRepository.getDeviceCpuThreshold(queriedId).first()
                 val gpuLimit = userPreferencesRepository.getDeviceGpuThreshold(queriedId).first()
@@ -599,7 +623,7 @@ class MockDeviceRepository(
                         context = context,
                         deviceId = queriedId,
                         title = "$devName · RAM High",
-                        message = "RAM usage is ${ramPct.toInt()}% (exceeds ${ramLimit.toInt()}% threshold)"
+                        message = "Memory utilization is above ${Math.round(ramLimit)}%"
                     )
                     Log.w(TAG, "Hardware Alert triggered: RAM $ramPct% > $ramLimit%")
                 }
@@ -612,7 +636,7 @@ class MockDeviceRepository(
                         context = context,
                         deviceId = queriedId,
                         title = "$devName · CPU High",
-                        message = "CPU package temperature is ${cpuTemp.toInt()}°C (exceeds ${cpuLimit.toInt()}°C threshold)"
+                        message = "CPU temperature is ${Math.round(cpuTemp)}°C, above your ${Math.round(cpuLimit)}°C limit"
                     )
                     Log.w(TAG, "Hardware Alert triggered: CPU $cpuTemp°C > $cpuLimit°C")
                 }
@@ -625,7 +649,7 @@ class MockDeviceRepository(
                         context = context,
                         deviceId = queriedId,
                         title = "$devName · GPU High",
-                        message = "GPU temperature is ${gpuTemp.toInt()}°C (exceeds ${gpuLimit.toInt()}°C threshold)"
+                        message = "GPU temperature is ${Math.round(gpuTemp)}°C, above your ${Math.round(gpuLimit)}°C limit"
                     )
                     Log.w(TAG, "Hardware Alert triggered: GPU $gpuTemp°C > $gpuLimit°C")
                 }

@@ -152,6 +152,37 @@ fun ThresholdSettingsScreen(
                         )
                     }
                 }
+            } else if (viewModel.isReadOnly) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isDark) Color(0xFF1E293B) else Color(0xFFEDE7D9))
+                        .border(1.dp, Color(0xFF60A5FA), RoundedCornerShape(8.dp))
+                        .padding(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFF60A5FA), modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Set by ${viewModel.readOnlyOwner ?: "the owner"}",
+                                fontFamily = PixelFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) Color(0xFFBFDBFE) else Color(0xFF1E3A8A)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "${selectedDev?.name ?: "This computer"} is shared with you. You get its alerts at these limits; only the owner can change them.",
+                                fontFamily = ReadableFontFamily,
+                                fontSize = 11.sp,
+                                color = if (isDark) Color(0xFFE2E8F0) else Color(0xFF2C2214),
+                                lineHeight = 15.sp
+                            )
+                        }
+                    }
+                }
             } else {
                 val hasCustom = viewModel.isCustomForSelectedDevice
                 Box(
@@ -227,7 +258,8 @@ fun ThresholdSettingsScreen(
                         value = "${viewModel.cpuThreshold.toInt()}°C",
                         current = viewModel.cpuThreshold,
                         range = 50f..105f,
-                        onValueChange = { viewModel.cpuThreshold = it }
+                        onValueChange = { viewModel.cpuThreshold = it },
+                        enabled = !viewModel.isReadOnly
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -239,7 +271,8 @@ fun ThresholdSettingsScreen(
                         value = "${viewModel.gpuThreshold.toInt()}°C",
                         current = viewModel.gpuThreshold,
                         range = 50f..100f,
-                        onValueChange = { viewModel.gpuThreshold = it }
+                        onValueChange = { viewModel.gpuThreshold = it },
+                        enabled = !viewModel.isReadOnly
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -251,7 +284,8 @@ fun ThresholdSettingsScreen(
                         value = "${viewModel.ramThreshold.toInt()}%",
                         current = viewModel.ramThreshold,
                         range = 50f..99f,
-                        onValueChange = { viewModel.ramThreshold = it }
+                        onValueChange = { viewModel.ramThreshold = it },
+                        enabled = !viewModel.isReadOnly
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -263,7 +297,8 @@ fun ThresholdSettingsScreen(
                         value = "< ${viewModel.diskThreshold.toInt()}% free",
                         current = viewModel.diskThreshold,
                         range = 5f..30f,
-                        onValueChange = { viewModel.diskThreshold = it }
+                        onValueChange = { viewModel.diskThreshold = it },
+                        enabled = !viewModel.isReadOnly
                     )
                 }
             }
@@ -314,9 +349,10 @@ fun ThresholdSettingsScreen(
                             value = "< ${(custom ?: viewModel.diskThreshold).toInt()}% free",
                             current = custom ?: viewModel.diskThreshold,
                             range = 5f..50f,
-                            onValueChange = { viewModel.setDriveLimit(drive.name, it) }
+                            onValueChange = { viewModel.setDriveLimit(drive.name, it) },
+                            enabled = !viewModel.isReadOnly
                         )
-                        if (custom != null) {
+                        if (custom != null && !viewModel.isReadOnly) {
                             Text(
                                 text = "Use default",
                                 fontFamily = PixelFontFamily,
@@ -395,8 +431,8 @@ fun ThresholdSettingsScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Action Buttons
-            RetroButton(
+            // Action Buttons (none on a computer shared with you: its limits are the owner's)
+            if (!viewModel.isReadOnly) RetroButton(
                 text = if (viewModel.selectedDeviceId == null) "Save Global Thresholds" else "Save Device Thresholds",
                 onClick = { viewModel.saveChanges() },
                 variant = RetroButtonVariant.Secondary,
@@ -405,7 +441,7 @@ fun ThresholdSettingsScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            RetroButton(
+            if (!viewModel.isReadOnly) RetroButton(
                 text = if (viewModel.selectedDeviceId == null)
                     "Reset to Defaults"
                 else if (viewModel.isCustomForSelectedDevice)
@@ -475,7 +511,8 @@ private fun ThresholdSliderItem(
     value: String,
     current: Float,
     range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit
+    onValueChange: (Float) -> Unit,
+    enabled: Boolean = true
 ) {
     Column {
         Row(
@@ -512,6 +549,7 @@ private fun ThresholdSliderItem(
             value = current,
             onValueChange = onValueChange,
             valueRange = range,
+            enabled = enabled,
             colors = SliderDefaults.colors(
                 thumbColor = CreamBorder,
                 activeTrackColor = PixelGreen,

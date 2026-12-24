@@ -1232,12 +1232,12 @@ private fun SnoozeButton(deviceId: String) {
     }
 }
 
-/** Owner's view of who else can see this computer, with Remove. Hidden when nobody else can. */
+/** Owner's view of who else can see this computer: invite with a share code, or remove someone. */
 @Composable
 private fun PeopleWithAccessCard(viewModel: DeviceDetailsViewModel) {
     LaunchedEffect(Unit) { viewModel.loadShares() }
     val shares = viewModel.shares
-    if (shares.isEmpty() && viewModel.sharesError == null) return
+    val context = androidx.compose.ui.platform.LocalContext.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1255,7 +1255,10 @@ private fun PeopleWithAccessCard(viewModel: DeviceDetailsViewModel) {
             color = CreamText
         )
         Text(
-            text = "They can see this computer's readings and get its alerts. Only you can rename or unpair it.",
+            text = if (shares.isEmpty())
+                "Share this computer with another Vitals account. They'll see its readings and get its alerts at your limits. Only you can rename it, unpair it or change limits."
+            else
+                "They can see this computer's readings and get its alerts at your limits. Only you can rename it, unpair it or change limits.",
             fontFamily = ReadableFontFamily,
             fontSize = 11.sp,
             color = CreamTextSecondary,
@@ -1294,5 +1297,52 @@ private fun PeopleWithAccessCard(viewModel: DeviceDetailsViewModel) {
                 )
             }
         }
+        val code = viewModel.shareCode
+        if (code != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = code.display,
+                fontFamily = PixelFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                color = CreamText,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp)
+            )
+            Text(
+                text = "Ask them to open Vitals → Add device → Have a share code?, and type this code. Works once, for 24 hours.",
+                fontFamily = ReadableFontFamily,
+                fontSize = 11.sp,
+                color = CreamTextSecondary,
+                lineHeight = 15.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            com.pcmonitor.app.ui.components.RetroButton(
+                text = "Send code",
+                onClick = {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(
+                            android.content.Intent.EXTRA_TEXT,
+                            "I've shared a computer with you on Vitals. Open the app → Add device → Have a share code? and type ${code.display} (works once, for 24 hours)."
+                        )
+                    }
+                    context.startActivity(android.content.Intent.createChooser(send, "Send share code"))
+                },
+                variant = com.pcmonitor.app.ui.components.RetroButtonVariant.Secondary,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        com.pcmonitor.app.ui.components.RetroButton(
+            text = when {
+                viewModel.shareCodeBusy -> "Making a code…"
+                code != null -> "New code"
+                else -> "Invite someone"
+            },
+            onClick = { viewModel.createShareCode() },
+            enabled = !viewModel.shareCodeBusy,
+            variant = com.pcmonitor.app.ui.components.RetroButtonVariant.Outline,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }

@@ -40,11 +40,15 @@ export const deleteExpired = internalMutation({
       .query("alerts")
       .withIndex("by_created", (q) => q.lt("createdAt", now - ALERT_RETENTION_MS))
       .take(BATCH);
-    for (const row of [...events, ...attempts, ...codes, ...sessions, ...alerts, ...resets]) {
+    const invites = await ctx.db
+      .query("shareInvites")
+      .withIndex("by_expires", (q) => q.lt("expiresAt", now))
+      .take(BATCH);
+    for (const row of [...events, ...attempts, ...codes, ...sessions, ...alerts, ...resets, ...invites]) {
       await ctx.db.delete(row._id);
     }
     // A full batch means more may remain: run again straight away.
-    if ([events, attempts, codes, sessions, alerts, resets].some((rows) => rows.length === BATCH)) {
+    if ([events, attempts, codes, sessions, alerts, resets, invites].some((rows) => rows.length === BATCH)) {
       await ctx.scheduler.runAfter(0, internal.cleanup.deleteExpired, {});
     }
     return { events: events.length, attempts: attempts.length, codes: codes.length, sessions: sessions.length, alerts: alerts.length, resets: resets.length };

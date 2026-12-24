@@ -138,6 +138,8 @@ export const dispatchAlertPush = internalAction({
     }
 
     const alert = details.alert;
+    // "your" limit only for the owner: on a shared computer the limits are the owner's.
+    const limitOwner = details.shared ? "the" : "your";
     const deviceName = details.deviceName;
 
     let title = "Vitals Alert";
@@ -146,11 +148,11 @@ export const dispatchAlertPush = internalAction({
     switch (alert.type) {
       case "cpuTemp":
         title = `${deviceName} · CPU Temperature High`;
-        body = `CPU temperature is ${Math.round(alert.value ?? 0)}°C, above your ${Math.round(alert.threshold ?? 0)}°C limit`;
+        body = `CPU temperature is ${Math.round(alert.value ?? 0)}°C, above ${limitOwner} ${Math.round(alert.threshold ?? 0)}°C limit`;
         break;
       case "gpuTemp":
         title = `${deviceName} · GPU Temperature High`;
-        body = `GPU temperature is ${Math.round(alert.value ?? 0)}°C, above your ${Math.round(alert.threshold ?? 0)}°C limit`;
+        body = `GPU temperature is ${Math.round(alert.value ?? 0)}°C, above ${limitOwner} ${Math.round(alert.threshold ?? 0)}°C limit`;
         break;
       case "ram":
         title = `${deviceName} · RAM Usage High`;
@@ -162,7 +164,7 @@ export const dispatchAlertPush = internalAction({
         break;
       case "disk":
         title = `${deviceName} · Low Disk Space (${alert.drive ?? "Drive"})`;
-        body = `Free space is below ${Math.round(alert.threshold ?? 0)}% (only ${Math.round(alert.value ?? 0)}% left). You can change this in Alert settings.`;
+        body = `Free space is below ${Math.round(alert.threshold ?? 0)}% (only ${Math.round(alert.value ?? 0)}% left).${details.shared ? "" : " You can change this in Alert settings."}`;
         break;
     }
 

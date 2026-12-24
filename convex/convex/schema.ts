@@ -55,6 +55,18 @@ export default defineSchema({
 
   // Extra accounts that can see a computer besides its owner (devices.userId). Added when someone
   // pairs a computer that already belongs to another account; the owner can remove them.
+  // Share codes (sharing.ts): the owner makes one, another account types it to get access.
+  // Single use, 24 hours; deleted with the device and by the daily cleanup once expired.
+  shareInvites: defineTable({
+    deviceId: v.id("devices"),
+    ownerId: v.id("users"),
+    code: v.string(),
+    expiresAt: v.number(),
+  })
+    .index("by_code", ["code"])
+    .index("by_device", ["deviceId"])
+    .index("by_expires", ["expiresAt"]),
+
   deviceShares: defineTable({
     deviceId: v.id("devices"),
     userId: v.id("users"),

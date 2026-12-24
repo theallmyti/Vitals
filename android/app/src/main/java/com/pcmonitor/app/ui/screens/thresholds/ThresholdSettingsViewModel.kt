@@ -31,6 +31,12 @@ class ThresholdSettingsViewModel(
     var selectedDeviceId by mutableStateOf<String?>(initialDeviceId)
     var isCustomForSelectedDevice by mutableStateOf(false)
 
+    /** Set for a computer shared with this account: its limits are the owner's (null if unknown). */
+    var readOnlyOwner by mutableStateOf<String?>(null)
+        private set
+    var isReadOnly by mutableStateOf(false)
+        private set
+
     var cpuThreshold by mutableFloatStateOf(90f)
     var gpuThreshold by mutableFloatStateOf(85f)
     var ramThreshold by mutableFloatStateOf(90f)
@@ -92,6 +98,9 @@ class ThresholdSettingsViewModel(
     private fun loadThresholdsForSelection(deviceId: String?) {
         driveLimits.clear()
         savedDriveLimits.clear()
+        // Known from the device list straight away; the server answer below adds the owner's name.
+        isReadOnly = deviceId != null && devices.value.find { it.id == deviceId }?.shared == true
+        readOnlyOwner = null
         viewModelScope.launch {
             if (deviceId == null) {
                 cpuThreshold = preferencesRepository.cpuThreshold.first()
@@ -116,6 +125,10 @@ class ThresholdSettingsViewModel(
                 server.ram?.let { ramThreshold = it }
                 server.disk?.let { diskThreshold = it }
                 if (deviceId != null) isCustomForSelectedDevice = server.isCustom
+                if (server.readOnly) {
+                    isReadOnly = true
+                    readOnlyOwner = server.ownerName
+                }
             }
             if (deviceId != null) {
                 preferencesRepository.fetchDiskThresholds(deviceId)?.let { limits ->
@@ -128,6 +141,7 @@ class ThresholdSettingsViewModel(
     }
 
     fun saveChanges() {
+        if (isReadOnly) return
         val devId = selectedDeviceId
         viewModelScope.launch {
             saveFeedback = "Saving thresholds..."
@@ -168,6 +182,7 @@ class ThresholdSettingsViewModel(
     }
 
     fun resetToDefaults() {
+        if (isReadOnly) return
         val devId = selectedDeviceId
         viewModelScope.launch {
             if (devId == null) {

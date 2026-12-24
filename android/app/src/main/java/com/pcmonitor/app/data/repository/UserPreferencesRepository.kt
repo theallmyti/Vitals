@@ -371,6 +371,9 @@ class UserPreferencesRepository(private val context: Context) {
         val cpu: Float?, val gpu: Float?, val ram: Float?, val disk: Float?, val isCustom: Boolean,
         /** Account-wide; only in the answer for the global scope. Missing means on. */
         val offlineAlerts: Boolean = true,
+        /** A computer shared with this account: these are the owner's limits, read-only. */
+        val readOnly: Boolean = false,
+        val ownerName: String? = null,
     )
 
     /** Account-wide switch for "computer went offline" alerts (server default: on). */
@@ -404,6 +407,8 @@ class UserPreferencesRepository(private val context: Context) {
                 ServerThresholds(
                     num("cpuTempC"), num("gpuTempC"), num("ramPct"), num("diskFreePct"), v.optBoolean("isCustom", false),
                     offlineAlerts = v.optBoolean("offlineAlerts", true),
+                    readOnly = v.optBoolean("readOnly", false),
+                    ownerName = if (v.isNull("ownerName")) null else v.optString("ownerName").ifBlank { null },
                 )
             } catch (e: Exception) {
                 null

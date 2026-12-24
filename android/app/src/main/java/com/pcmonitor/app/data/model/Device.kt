@@ -27,6 +27,15 @@ data class Device(
 /** Someone who can see a computer besides its owner (owner's "People with access" list). */
 data class DeviceShare(val userId: String, val name: String?, val email: String?)
 
+/** A share code the owner sends to someone (sharing:createShareCode): single use, 24 hours. */
+data class ShareCode(val code: String, val expiresAt: Long) {
+    /** "ABCD-EFGH": easier to read out and type. */
+    val display: String get() = if (code.length == 8) "${code.take(4)}-${code.drop(4)}" else code
+}
+
+/** What typing a share code did (sharing:redeemShareCode). */
+data class ShareRedeemed(val deviceId: String, val name: String, val ownerName: String?, val alreadyShared: Boolean)
+
 /** RAM/VRAM sizes with one decimal, so a 15.7 GB machine isn't shown as "15 GB". */
 fun formatGb(mb: Long): String {
     val gb = mb / 1024.0

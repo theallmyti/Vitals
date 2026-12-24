@@ -13,6 +13,9 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -65,7 +68,9 @@ import com.pcmonitor.app.ui.theme.TextWhite
 fun AddDeviceScreen(
     onBack: () -> Unit,
     onScanQrClick: () -> Unit,
-    onEnterCodeClick: () -> Unit
+    onEnterCodeClick: () -> Unit,
+    onRedeemShareCode: (suspend (String) -> Result<com.pcmonitor.app.data.model.ShareRedeemed>)? = null,
+    onShared: (String) -> Unit = {}
 ) {
     val isDark = MaterialTheme.colorScheme.background.red < 0.5f
 
@@ -127,7 +132,83 @@ fun AddDeviceScreen(
                 description = "Type the 6-character code from your PC screen.",
                 onClick = onEnterCodeClick
             )
+
+            if (onRedeemShareCode != null) {
+                Spacer(modifier = Modifier.height(28.dp))
+                ShareCodeCard(onRedeemShareCode, onShared)
+            }
         }
+    }
+}
+
+/** Someone shared their computer: type the 8-character code they sent. */
+@Composable
+private fun ShareCodeCard(
+    onRedeem: suspend (String) -> Result<com.pcmonitor.app.data.model.ShareRedeemed>,
+    onShared: (String) -> Unit
+) {
+    var code by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val ready = code.count { it.isLetterOrDigit() } == 8
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFFF9F6EE))
+            .border(2.dp, Color(0xFF8B7355), RoundedCornerShape(12.dp))
+            .padding(16.dp)
+    ) {
+        Text(
+            text = "Have a share code?",
+            fontFamily = PixelFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            color = Color(0xFF3E2723)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "If someone shared their computer with you, type the code they sent. You'll see its readings and get its alerts.",
+            fontFamily = ReadableFontFamily,
+            fontSize = 12.sp,
+            color = Color(0xFF5D4037),
+            lineHeight = 16.sp
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        androidx.compose.material3.OutlinedTextField(
+            value = code,
+            onValueChange = { v -> code = v.uppercase().filter { it.isLetterOrDigit() || it == '-' || it == ' ' }.take(10); error = null },
+            singleLine = true,
+            placeholder = { Text("ABCD-EFGH") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters,
+                autoCorrectEnabled = false
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        error?.let {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(it, fontFamily = ReadableFontFamily, fontSize = 12.sp, color = Color(0xFFB91C1C))
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        com.pcmonitor.app.ui.components.RetroButton(
+            text = if (busy) "Checking…" else "Add shared computer",
+            onClick = {
+                busy = true
+                error = null
+                scope.launch {
+                    onRedeem(code)
+                        .onSuccess { onShared(it.deviceId) }
+                        .onFailure { error = it.message ?: "That code didn't work." }
+                    busy = false
+                }
+            },
+            enabled = ready && !busy,
+            variant = com.pcmonitor.app.ui.components.RetroButtonVariant.Secondary,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

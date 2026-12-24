@@ -112,18 +112,28 @@ export function breaches(s: SummaryReadings, t: Thresholds): Breach[] {
 
 // Store an alert for each breach, unless the same device + type alerted in the last 15 minutes.
 export async function evaluateSummary(ctx: MutationCtx, device: Doc<"devices">, s: SummaryReadings) {
+  if (!device.userId) return 0;
+  // The owner's limits apply to everyone the computer is shared with (only the owner sets them);
+  // each person keeps their own cooldown.
+  const crossed = breaches(s, await thresholdsFor(ctx, device.userId, device._id));
+  const drives = await diskBreaches(ctx, device.userId, device._id, s.disks ?? []);
   let raised = 0;
-  // Owner and everyone the computer is shared with, each with their own limits and cooldown.
   for (const userId of await deviceMemberIds(ctx, device)) {
-    raised += await evaluateFor(ctx, device, userId, s);
+    raised += await evaluateFor(ctx, device, userId, crossed, drives);
   }
   return raised;
 }
 
-async function evaluateFor(ctx: MutationCtx, device: Doc<"devices">, userId: Id<"users">, s: SummaryReadings) {
+async function evaluateFor(
+  ctx: MutationCtx,
+  device: Doc<"devices">,
+  userId: Id<"users">,
+  crossed: Breach[],
+  drives: { drive: string; value: number; threshold: number }[],
+) {
   const now = Date.now();
   let raised = 0;
-  for (const b of breaches(s, await thresholdsFor(ctx, userId, device._id))) {
+  for (const b of crossed) {
     const recent = await ctx.db
       .query("alerts")
       .withIndex("by_device_type_time", (q) =>
@@ -146,7 +156,7 @@ async function evaluateFor(ctx: MutationCtx, device: Doc<"devices">, userId: Id<
   }
 
   // Disks: one alert per drive per day (DISK_ALERT_COOLDOWN_MS).
-  for (const d of await diskBreaches(ctx, userId, device._id, s.disks ?? [])) {
+  for (const d of drives) {
     const recent = await ctx.db
       .query("alerts")
       .withIndex("by_device_type_time", (q) =>
@@ -201,8 +211,11 @@ export const checkOffline = internalMutation({
     for (const device of stale) {
       await ctx.db.patch(device._id, { online: false });
       if (device.isFake || now - device.lastSeenAt > OFFLINE_ALERT_MAX_AGE_MS) continue;
+      // An owner who turned them off (say, for a laptop that sleeps) turns them off for everyone
+      // it's shared with too; each viewer can also turn them off for themselves.
+      if (!device.userId || !(await offlineAlertsOn(ctx, device.userId))) continue;
       for (const userId of await deviceMemberIds(ctx, device)) {
-        if (!(await offlineAlertsOn(ctx, userId))) continue;
+        if (userId !== device.userId && !(await offlineAlertsOn(ctx, userId))) continue;
         const alertId = await ctx.db.insert("alerts", {
           userId,
           deviceId: device._id,
@@ -233,6 +246,8 @@ export const getAlertPushDetails = internalQuery({
     return {
       alert,
       deviceName: device?.name ?? "PC",
+      // Shared with this person: the limits are the owner's, so the text can't say "your limit".
+      shared: device?.userId !== undefined && device.userId !== alert.userId,
       tokens: tokens.map((t) => t.fcmToken),
     };
   },

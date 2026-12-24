@@ -3,6 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { v, ConvexError } from "convex/values";
 import { canView, cleanText, deviceBySecretHash, deviceOs, isDeviceOnline, leaveDevice, removeDeviceData, requireUser, requireUserAndTouch, shareDevice, visibleDevicesOf } from "./model";
 import { isLimited, recordEvent, LIMITS } from "./rateLimit";
+import { DEFAULT_DISK_FREE_PCT, thresholdsFor } from "./alerts";
 
 /**
  * Session-Authenticated Device Management API
@@ -28,6 +29,13 @@ const UNAUTHORIZED = "Unauthorized: device does not belong to session";
 async function viewable(ctx: Pick<QueryCtx, "db">, user: Doc<"users">, deviceId: Id<"devices">) {
   const device = await ctx.db.get(deviceId);
   if (!device || !(await canView(ctx, user, device))) throw new ConvexError(UNAUTHORIZED);
+  return device;
+}
+
+// Limits on a shared computer are the owner's: a viewer gets a clear refusal (not "not found").
+async function ownerOnly(ctx: Pick<QueryCtx, "db">, user: Doc<"users">, deviceId: Id<"devices">) {
+  const device = await viewable(ctx, user, deviceId);
+  if (device.userId !== user._id) throw new ConvexError("Only the computer's owner can change its alert limits.");
   return device;
 }
 
@@ -356,7 +364,7 @@ export const updateThresholds = mutation({
     }
 
     if (args.deviceId) {
-      await viewable(ctx, user, args.deviceId);
+      await ownerOnly(ctx, user, args.deviceId);
     }
 
     const existing = args.deviceId
@@ -404,6 +412,27 @@ export const getThresholds = query({
     const user = await requireUser(ctx, args.token);
 
     if (args.deviceId) {
+      // Shared with this user: show the owner's limits, the ones its alerts use. Read-only.
+      const device = await viewable(ctx, user, args.deviceId);
+      if (device.userId && device.userId !== user._id) {
+        const ownerRow = await ctx.db
+          .query("thresholds")
+          .withIndex("by_user_device", (q) => q.eq("userId", device.userId!).eq("deviceId", device._id))
+          .first();
+        const ownerAccount = await ctx.db
+          .query("thresholds")
+          .withIndex("by_user_device", (q) => q.eq("userId", device.userId!).eq("deviceId", undefined))
+          .first();
+        const t = await thresholdsFor(ctx, device.userId, device._id);
+        const owner = await ctx.db.get(device.userId);
+        return {
+          ...t,
+          diskFreePct: ownerRow?.diskFreePct ?? ownerAccount?.diskFreePct ?? DEFAULT_DISK_FREE_PCT,
+          isCustom: ownerRow !== null,
+          readOnly: true,
+          ownerName: owner?.name ?? owner?.email ?? null,
+        };
+      }
       const custom = await ctx.db
         .query("thresholds")
         .withIndex("by_user_device", (q) =>
@@ -433,7 +462,7 @@ export const resetDeviceThresholds = mutation({
   },
   handler: async (ctx, args) => {
     const user = await requireUserAndTouch(ctx, args.token);
-    await viewable(ctx, user, args.deviceId);
+    await ownerOnly(ctx, user, args.deviceId);
 
     const custom = await ctx.db
       .query("thresholds")

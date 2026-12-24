@@ -357,6 +357,19 @@ export const deleteAccount = mutation({
       }
 
       // Delete the device row
+      // Everyone else's access to it, and open share codes.
+      for (const sh of await ctx.db
+        .query("deviceShares")
+        .withIndex("by_device", (q) => q.eq("deviceId", d._id))
+        .collect()) {
+        await ctx.db.delete(sh._id);
+      }
+      for (const inv of await ctx.db
+        .query("shareInvites")
+        .withIndex("by_device", (q) => q.eq("deviceId", d._id))
+        .collect()) {
+        await ctx.db.delete(inv._id);
+      }
       await ctx.db.delete(d._id);
     }
 

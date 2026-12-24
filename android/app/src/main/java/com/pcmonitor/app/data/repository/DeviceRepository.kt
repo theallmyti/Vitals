@@ -30,6 +30,12 @@ interface DeviceRepository {
     suspend fun getShares(deviceId: String): Result<List<com.pcmonitor.app.data.model.DeviceShare>>
     /** Owner only: remove one account's access. */
     suspend fun removeShare(deviceId: String, userId: String): Result<Unit>
+
+    /** Owner: a code another account types to see this computer. */
+    suspend fun createShareCode(deviceId: String): Result<com.pcmonitor.app.data.model.ShareCode>
+
+    /** Someone else's share code: adds their computer to this account. */
+    suspend fun redeemShareCode(code: String): Result<com.pcmonitor.app.data.model.ShareRedeemed>
     suspend fun startMockSimulation()
     suspend fun stopMockSimulation()
 }
