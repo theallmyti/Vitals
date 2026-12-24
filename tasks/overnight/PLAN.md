@@ -24,7 +24,7 @@ Merging, prod `convex deploy`, releases/tags, anything on prod data, accounts, p
 | 2 | Fix broken CI (backend tsc errors, Linux agent rustup step) | done bcd2837 | tsc clean, vitest pass, cargo fmt/clippy clean; GitHub CI run 51661235320 green on PR #16 (all jobs) |
 | 3 | Offline alerts: device silent ~3 min → `online=false` + offline alert + push | done 264e5e8 | vitest 98/98; emulator: switch off/on saved on server; fake Old-Laptop offline after ~4 min → alert in sheet + Alerts tab; Home 1 online / 1 offline; back online after a summary. Push itself not seen (no FCM key locally) |
 | 4 | Widget freshness: refresh `latest` from per-minute summaries when no one is watching | done 6dabdf6 | vitest 99/99; app force-stopped, widget job forced → CPU 53°C / RAM 53% = server; widget tap opens app. Also fixed "RAM 0%" when no GB detail |
-| 5 | Log export: per device, readings (7 days) + alert history → CSV / Excel (.xlsx) / JSON, saved on the phone | todo | |
+| 5 | Log export: per device, readings (7 days) + alert history → CSV / Excel (.xlsx) / JSON, saved on the phone | done b4e106a | vitest 102/102, LogExportTest 5/5; emulator with ~10k seeded minutes: 3 formats saved (10042 readings, 14 alerts), pulled + parsed on PC (openpyxl, json, csv); cancel path; NOT opened in real Excel. Also fixed prod bug: History empty for PCs on > ~5.7 of 7 days (8192 array limit) |
 | 6 | Device sharing: owner invites another account (email/share code); viewer sees live data + gets alerts at owner's limits; only owner changes settings | todo | |
 
 ## Per-task checklist
@@ -44,3 +44,6 @@ Merging, prod `convex deploy`, releases/tags, anything on prod data, accounts, p
 - 01:58 Offline alerts default ON with one account-wide switch (not per device): simplest to undo/extend; laptops that sleep can turn it off. Outages older than 1 hour are marked offline without an alert, so the first cron run after a deploy doesn't alert for computers that have been off for weeks.
 - 02:03 Fixed alert subtitles while there: disk alerts showed "% left" as °C.
 - 02:14 Widget freshness done on the server (summaries refresh `latest`), not with more frequent phone polling: Android won't run background jobs more often than every 15 min, and this also fixes phones already on 1.1.11. RAM detail is recomputed from the minute's % so old app versions show the right RAM.
+- 02:20 Export lives on the History screen. CSV = one time-sorted table with a Row column (reading / alert:type), not two files: one file the user can open; offline alerts have no reading minute to join to. Excel = two sheets. Built in cache first, then "Save as" (no empty file on failure).
+- 02:22 7 days of test minutes seeded straight into the LOCAL database with a temporary internalMutation (deleted, never committed): the 50 s summary limit would make 10k minutes take hours through the API.
+- 02:30 History chart downsampled on the server (≤2000 points + a minutes count) instead of paging in the app: fixes phones already on 1.1.11 once deployed. Old apps will show a lower "Total uptime" (points × 1 min) until updated; before, they showed nothing.
