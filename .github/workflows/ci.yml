@@ -33,6 +33,17 @@ jobs:
       - run: npx tsc --noEmit -p .
       - run: npx vitest run
 
+  site:
+    name: Site (security headers)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      # The CSP lists a hash per inline script: this fails if index.html changes without vercel.json.
+      - run: node --test scripts/site-headers.test.mjs
+
   agent:
     name: Agent (${{ matrix.os }})
     strategy:
