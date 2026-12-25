@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -39,14 +42,20 @@ fun RetroLineChart(
     minValue: Float = 0f,
     maxValue: Float = 100f,
     showGrid: Boolean = true,
-    showDots: Boolean = true
+    showDots: Boolean = true,
+    /** What TalkBack says for the whole chart (see [ChartDescriptions.series]). */
+    contentDescription: String? = null
 ) {
+    // One sentence for the whole chart instead of the axis labels one by one.
+    val a11y = if (contentDescription != null) Modifier.clearAndSetSemantics {
+        this.contentDescription = contentDescription
+    } else Modifier
     if (dataPoints.isEmpty()) {
-        Box(modifier = modifier)
+        Box(modifier = modifier.then(a11y))
         return
     }
 
-    Column(modifier = modifier) {
+    Column(modifier = modifier.then(a11y)) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val width = size.width
@@ -155,11 +164,15 @@ fun RetroSparkline(
     dataPoints: List<Float>,
     modifier: Modifier = Modifier,
     lineColor: Color = PixelGreen,
-    strokeWidth: Dp = 2.dp
+    strokeWidth: Dp = 2.dp,
+    contentDescription: String? = null
 ) {
     if (dataPoints.isEmpty()) return
 
-    Canvas(modifier = modifier) {
+    val a11y = if (contentDescription != null) Modifier.semantics {
+        this.contentDescription = contentDescription
+    } else Modifier
+    Canvas(modifier = modifier.then(a11y)) {
         val width = size.width
         val height = size.height
 

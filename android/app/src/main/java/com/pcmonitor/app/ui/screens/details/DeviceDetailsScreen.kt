@@ -680,6 +680,9 @@ private fun CreamMetricCard(
             RetroSparkline(
                 dataPoints = sparklineData,
                 lineColor = CreamGreenChart,
+                contentDescription = com.pcmonitor.app.ui.components.ChartDescriptions.series(
+                    title, sparklineData, if (title.contains("Temp")) "°C" else "%", "recent readings"
+                ),
                 modifier = Modifier
                     .width(80.dp)
                     .height(32.dp)
@@ -762,7 +765,8 @@ private fun CreamBarMetricCard(
                 trackColor = Color(0xFFE5DAC0),
                 modifier = Modifier.fillMaxWidth(),
                 height = 10.dp,
-                higherIsBetter = higherIsBetter
+                higherIsBetter = higherIsBetter,
+                contentDescription = title
             )
         }
     }
