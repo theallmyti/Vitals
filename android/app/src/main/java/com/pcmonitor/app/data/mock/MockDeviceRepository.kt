@@ -54,8 +54,8 @@ class MockDeviceRepository(
     // Initial state is strictly empty to guarantee multi-tenant tenant isolation
     private val _devices = MutableStateFlow<List<Device>>(emptyList())
     override val devices: StateFlow<List<Device>> = _devices.asStateFlow()
-    private val _listState = MutableStateFlow(com.pcmonitor.app.data.repository.DeviceListState.LOADING)
-    override val listState: StateFlow<com.pcmonitor.app.data.repository.DeviceListState> = _listState.asStateFlow()
+    private val _listState = MutableStateFlow(com.pcmonitor.app.data.repository.LoadState.LOADING)
+    override val listState: StateFlow<com.pcmonitor.app.data.repository.LoadState> = _listState.asStateFlow()
 
     private val repositoryScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private var simulationJob: Job? = null
@@ -95,13 +95,13 @@ class MockDeviceRepository(
                         activeUserEmail = ""
                         activeDeviceId = ""
                         _devices.value = emptyList()
-                        _listState.value = com.pcmonitor.app.data.repository.DeviceListState.LOADING
+                        _listState.value = com.pcmonitor.app.data.repository.LoadState.LOADING
                     } else {
                         if (activeUserEmail != cleanEmail) {
                             Log.i(TAG, "User session switched to $cleanEmail. Clearing previous devices and fetching fresh list.")
                             activeUserEmail = cleanEmail
                             _devices.value = emptyList()
-                            _listState.value = com.pcmonitor.app.data.repository.DeviceListState.LOADING
+                            _listState.value = com.pcmonitor.app.data.repository.LoadState.LOADING
                             activeDeviceId = ""
                             fetchDevicesFromConvex()
                         }
@@ -237,7 +237,7 @@ class MockDeviceRepository(
                     newDevices.add(device.copy(hardwareStats = device.gate(stats)))
                 }
                 _devices.value = newDevices
-                _listState.value = com.pcmonitor.app.data.repository.DeviceListState.LOADED
+                _listState.value = com.pcmonitor.app.data.repository.LoadState.LOADED
                 // Only a device whose screen is open is "active"; the lists stay live through
                 // setViewerAll instead of always streaming the first device.
                 if (newDevices.none { it.id == activeDeviceId }) {
@@ -255,8 +255,8 @@ class MockDeviceRepository(
 
     // A failed refresh after a good one keeps the list it has; only a first load can fail.
     private fun markListFailed() {
-        if (_listState.value != com.pcmonitor.app.data.repository.DeviceListState.LOADED) {
-            _listState.value = com.pcmonitor.app.data.repository.DeviceListState.FAILED
+        if (_listState.value != com.pcmonitor.app.data.repository.LoadState.LOADED) {
+            _listState.value = com.pcmonitor.app.data.repository.LoadState.FAILED
         }
     }
 

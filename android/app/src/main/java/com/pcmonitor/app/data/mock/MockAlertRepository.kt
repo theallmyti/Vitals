@@ -44,6 +44,8 @@ class MockAlertRepository(
     // Zero fake alerts: starts completely empty
     private val _alerts = MutableStateFlow<List<Alert>>(emptyList())
     override val alerts: StateFlow<List<Alert>> = _alerts.asStateFlow()
+    private val _loadState = MutableStateFlow(com.pcmonitor.app.data.repository.LoadState.LOADING)
+    override val loadState: StateFlow<com.pcmonitor.app.data.repository.LoadState> = _loadState.asStateFlow()
 
     private val repositoryScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
@@ -67,7 +69,9 @@ class MockAlertRepository(
                         activeUserEmail = ""
                         readIds.clear()
                         _alerts.value = emptyList()
+                        _loadState.value = com.pcmonitor.app.data.repository.LoadState.LOADING
                     } else {
+                        if (activeUserEmail != email) _loadState.value = com.pcmonitor.app.data.repository.LoadState.LOADING
                         activeUserEmail = email
                         syncAlertsWithConvex()
                     }
@@ -87,6 +91,7 @@ class MockAlertRepository(
     private suspend fun syncAlertsWithConvex() {
         val token = userPreferencesRepository?.getSessionToken()
         if (token.isNullOrBlank()) return
+        var answered = false
         try {
             val req = ConvexHttp.request("query", "devices:getMyAlerts", JSONObject().put("token", token))
             val resp = withContext(Dispatchers.IO) { httpClient.newCall(req).execute() }
@@ -102,6 +107,7 @@ class MockAlertRepository(
                         if (fetched != _alerts.value) {
                             _alerts.value = fetched
                         }
+                        answered = true
                     }
                 }
             }
@@ -109,6 +115,8 @@ class MockAlertRepository(
         } catch (e: Exception) {
             Log.d(TAG, "Error fetching alerts: ${e.message}")
         }
+        // A monitoring app must not show an empty list as "all normal" when it couldn't ask.
+        _loadState.value = if (answered) com.pcmonitor.app.data.repository.LoadState.LOADED else com.pcmonitor.app.data.repository.LoadState.FAILED
     }
 
     /**

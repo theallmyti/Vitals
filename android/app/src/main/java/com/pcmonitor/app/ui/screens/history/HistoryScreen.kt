@@ -232,7 +232,13 @@ fun HistoryScreen(
                             labelColor = CreamTextSecondary,
                             labels = labels,
                             minValue = 0f,
-                            maxValue = 100f
+                            maxValue = 100f,
+                            contentDescription = com.pcmonitor.app.ui.components.ChartDescriptions.series(
+                                "CPU temperature",
+                                points,
+                                "°C",
+                                if (labels.size >= 2) "${labels.first()} to ${labels.last()}" else "recent readings"
+                            )
                         )
                     } else {
                         Box(

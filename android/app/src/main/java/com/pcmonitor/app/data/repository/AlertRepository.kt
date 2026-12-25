@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 
 interface AlertRepository {
     val alerts: StateFlow<List<Alert>>
+    /** LOADING until the first answer for this account; FAILED when the latest sync didn't get one. */
+    val loadState: StateFlow<LoadState>
     suspend fun addAlert(alert: Alert)
     suspend fun markAsRead(alertId: String)
     suspend fun clearAlert(alertId: String)

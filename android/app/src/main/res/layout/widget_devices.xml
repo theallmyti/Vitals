@@ -42,6 +42,17 @@
             android:ellipsize="end"
             android:textColor="#94A3B8"
             android:textSize="11sp" />
+
+        <!-- Refresh now: the background refresh is only every 15 minutes. 32dp touch target. -->
+        <ImageView
+            android:id="@+id/widget_refresh"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginStart="4dp"
+            android:padding="6dp"
+            android:src="@drawable/ic_widget_refresh"
+            android:scaleType="fitCenter"
+            android:contentDescription="Refresh" />
     </LinearLayout>
 
     <LinearLayout

@@ -6,12 +6,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Whether [DeviceRepository.devices] is the signed-in account's real list yet. */
-enum class DeviceListState { LOADING, LOADED, FAILED }
+enum class LoadState { LOADING, LOADED, FAILED }
 
 interface DeviceRepository {
     val devices: StateFlow<List<Device>>
     /** LOADING until the server has answered for this account; an empty list then means "no computers". */
-    val listState: StateFlow<DeviceListState>
+    val listState: StateFlow<LoadState>
     fun getDevice(deviceId: String): Flow<Device?>
     /** The device whose screen is open: it gets live (1 s) data; the others refresh every 15 s. */
     fun setActiveDevice(deviceId: String)

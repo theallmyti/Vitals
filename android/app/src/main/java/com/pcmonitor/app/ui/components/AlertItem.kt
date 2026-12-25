@@ -33,11 +33,8 @@ import androidx.compose.ui.unit.sp
 import com.pcmonitor.app.data.model.Alert
 import com.pcmonitor.app.data.model.AlertCategory
 import com.pcmonitor.app.data.model.AlertSeverity
-import com.pcmonitor.app.ui.theme.CriticalRed
-import com.pcmonitor.app.ui.theme.OnlineGreen
 import com.pcmonitor.app.ui.theme.PixelFontFamily
 import com.pcmonitor.app.ui.theme.ReadableFontFamily
-import com.pcmonitor.app.ui.theme.WarningOrange
 import com.pcmonitor.app.ui.theme.WhiteCardBg
 import com.pcmonitor.app.ui.theme.WhiteCardBorder
 import com.pcmonitor.app.ui.theme.WhiteCardText
@@ -58,18 +55,24 @@ fun formatRelativeTime(timestamp: Long): String {
     }
 }
 
+/**
+ * Icon colours on the cream alert card: each is at least 3:1 against the card even with its 15%
+ * tinted circle behind it (the bright theme orange/red/green were 1.5 to 2.6:1). AlertIconContrastTest.
+ */
+internal fun alertIconArgb(severity: AlertSeverity): Long = when (severity) {
+    AlertSeverity.CRITICAL -> 0xFFC62828
+    AlertSeverity.WARNING -> 0xFFB45309
+    AlertSeverity.OFFLINE -> 0xFF64748B
+    AlertSeverity.INFO -> 0xFF4A7C4A
+}
+
 @Composable
 fun AlertItem(
     alert: Alert,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val severityColor = when (alert.severity) {
-        AlertSeverity.CRITICAL -> CriticalRed
-        AlertSeverity.WARNING -> WarningOrange
-        AlertSeverity.OFFLINE -> Color(0xFF94A3B8)
-        AlertSeverity.INFO -> OnlineGreen
-    }
+    val severityColor = Color(alertIconArgb(alert.severity))
 
     val icon = when (alert.category) {
         AlertCategory.CPU_TEMP, AlertCategory.GPU_TEMP -> Icons.Default.Thermostat

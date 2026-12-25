@@ -203,7 +203,11 @@ async fn connect(url: &str, ui: &Ui) -> ConvexClient {
                     0,
                     "Cannot reach Vitals. Check the internet connection; retrying...",
                 );
-                tokio::time::sleep(delay).await;
+                tokio::time::sleep(crate::backend::jittered(
+                    delay,
+                    crate::backend::random_unit(),
+                ))
+                .await;
                 delay = (delay * 2).min(Duration::from_secs(30));
             }
         }

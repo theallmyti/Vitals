@@ -11,6 +11,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -37,7 +41,9 @@ fun RetroProgressBar(
     showPercentage: Boolean = false,
     height: Dp = 12.dp,
     // true for charge-style values (battery), where a full bar is good and an empty one is the warning.
-    higherIsBetter: Boolean = false
+    higherIsBetter: Boolean = false,
+    /** What TalkBack calls the bar, e.g. "RAM usage"; the percentage is announced with it. */
+    contentDescription: String? = null
 ) {
     val clampedProgress = progress.coerceIn(0f, 1f)
     val percentage = (clampedProgress * 100).toInt()
@@ -86,6 +92,12 @@ fun RetroProgressBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height)
+                .semantics {
+                    this.progressBarRangeInfo = ProgressBarRangeInfo(clampedProgress, 0f..1f)
+                    (contentDescription ?: label)?.let {
+                        this.contentDescription = ChartDescriptions.bar(it, clampedProgress)
+                    }
+                }
         ) {
             val cornerRadius = CornerRadius(2.dp.toPx())
             val barHeight = size.height

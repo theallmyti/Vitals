@@ -116,18 +116,35 @@ pub fn newer_version(hello: &Value, own: &str) -> Option<String> {
     (version_parts(latest) > version_parts(own)).then(|| latest.clone())
 }
 
-/// First connection, retried with backoff 1 s → 60 s (docs/CHANGELOG.md decisions).
+/// A random wait between half and all of `step` (`unit` in 0..=1). After an outage every agent
+/// retries on the same 1, 2, 4... 60 s steps; the random part spreads them out so they don't all
+/// reconnect in the same second.
+pub fn jittered(step: Duration, unit: f64) -> Duration {
+    step.mul_f64(0.5 + 0.5 * unit.clamp(0.0, 1.0))
+}
+
+/// A random number in 0..=1 for [jittered]; the full step if the system has no randomness.
+pub fn random_unit() -> f64 {
+    let mut b = [0u8; 4];
+    match getrandom::fill(&mut b) {
+        Ok(()) => f64::from(u32::from_le_bytes(b)) / f64::from(u32::MAX),
+        Err(_) => 1.0,
+    }
+}
+
+/// First connection, retried with backoff 1 s → 60 s plus jitter (docs/CHANGELOG.md decisions).
 pub async fn connect(url: &str) -> ConvexClient {
     let mut delay = Duration::from_secs(1);
     loop {
         match ConvexClient::new(url).await {
             Ok(c) => return c,
             Err(e) => {
+                let wait = jittered(delay, random_unit());
                 warn!(
-                    "cannot connect to Convex: {e}; retrying in {}s",
-                    delay.as_secs()
+                    "cannot connect to Convex: {e}; retrying in {:.1}s",
+                    wait.as_secs_f64()
                 );
-                tokio::time::sleep(delay).await;
+                tokio::time::sleep(wait).await;
                 delay = (delay * 2).min(Duration::from_secs(60));
             }
         }
@@ -207,6 +224,29 @@ pub fn watch_release(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jitter_stays_between_half_and_the_full_step() {
+        let step = Duration::from_secs(60);
+        assert_eq!(jittered(step, 0.0), Duration::from_secs(30));
+        assert_eq!(jittered(step, 1.0), step);
+        assert_eq!(jittered(step, 7.0), step); // out of range is clamped
+        for _ in 0..1000 {
+            let w = jittered(step, random_unit());
+            assert!(w >= Duration::from_secs(30) && w <= step, "{w:?}");
+        }
+    }
+
+    #[test]
+    fn random_unit_is_spread_out() {
+        let v: Vec<f64> = (0..200).map(|_| random_unit()).collect();
+        assert!(v.iter().all(|x| (0.0..=1.0).contains(x)));
+        // Not all agents pick the same wait: 200 draws are not all in one tenth of the range.
+        let (lo, hi) = v
+            .iter()
+            .fold((1.0f64, 0.0f64), |(a, b), &x| (a.min(x), b.max(x)));
+        assert!(hi - lo > 0.1, "{lo}..{hi}");
+    }
 
     fn hello_answer(latest: &str) -> Value {
         let mut o = BTreeMap::new();

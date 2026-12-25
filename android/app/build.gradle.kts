@@ -56,6 +56,8 @@ android {
         // Backend URL. Release builds always use prod; a debug build can point at a local or dev
         // deployment with `-PconvexUrl=http://127.0.0.1:3210` (for testing on the emulator).
         buildConfigField("String", "CONVEX_URL", "\"https://tidy-newt-65.convex.cloud\"")
+        // Plain HTTP only for debug builds (a local backend at http://127.0.0.1:3210); release is HTTPS-only.
+        manifestPlaceholders["usesCleartextTraffic"] = "false"
     }
 
     buildTypes {
@@ -67,6 +69,7 @@ android {
             )
         }
         debug {
+            manifestPlaceholders["usesCleartextTraffic"] = "true"
             (project.findProperty("convexUrl") as String?)?.let {
                 buildConfigField("String", "CONVEX_URL", "\"$it\"")
             }

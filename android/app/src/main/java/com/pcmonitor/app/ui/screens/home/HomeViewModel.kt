@@ -30,7 +30,8 @@ data class HomeUiState(
     val unreadAlertCount: Int = 0,
     val hasNewAlerts: Boolean = false,
     val useFahrenheit: Boolean = false,
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val alertsLoadState: com.pcmonitor.app.data.repository.LoadState = com.pcmonitor.app.data.repository.LoadState.LOADING
 )
 
 class HomeViewModel(
@@ -41,11 +42,11 @@ class HomeViewModel(
 
     val uiState: StateFlow<HomeUiState> = combine(
         deviceRepository.devices,
-        alertRepository.alerts,
+        alertRepository.alerts.combine(alertRepository.loadState) { a, s -> a to s },
         preferencesRepository.userName,
         preferencesRepository.useFahrenheit,
         com.pcmonitor.app.notification.AlertsSeen.lastSeen
-    ) { devices, alerts, name, fahrenheit, lastSeen ->
+    ) { devices, (alerts, alertsState), name, fahrenheit, lastSeen ->
         val total = devices.size
         val online = devices.count { it.isOnline }
         val offline = devices.count { !it.isOnline }
@@ -68,7 +69,8 @@ class HomeViewModel(
             unreadAlertCount = unreadCount,
             hasNewAlerts = hasNew,
             useFahrenheit = fahrenheit,
-            isLoading = false
+            isLoading = false,
+            alertsLoadState = alertsState
         )
     }.stateIn(
         scope = viewModelScope,
