@@ -286,19 +286,19 @@ class DevicesWidget : AppWidgetProvider() {
  * whose access was removed), and a failed first load says so instead of loading forever.
  */
 internal object WidgetEmpty {
-    fun long(signedIn: Boolean, state: com.pcmonitor.app.data.repository.DeviceListState): String = when {
+    fun long(signedIn: Boolean, state: com.pcmonitor.app.data.repository.LoadState): String = when {
         !signedIn -> "Open Vitals and sign in to see your computers here."
-        state == com.pcmonitor.app.data.repository.DeviceListState.LOADED ->
+        state == com.pcmonitor.app.data.repository.LoadState.LOADED ->
             "No computers yet. Open Vitals → Add device to pair one, or type a share code."
-        state == com.pcmonitor.app.data.repository.DeviceListState.FAILED ->
+        state == com.pcmonitor.app.data.repository.LoadState.FAILED ->
             "Couldn't reach Vitals. It will try again soon."
         else -> "Loading your computers…"
     }
 
-    fun short(signedIn: Boolean, state: com.pcmonitor.app.data.repository.DeviceListState): String = when {
+    fun short(signedIn: Boolean, state: com.pcmonitor.app.data.repository.LoadState): String = when {
         !signedIn -> "Sign in to Vitals"
-        state == com.pcmonitor.app.data.repository.DeviceListState.LOADED -> "No computers yet"
-        state == com.pcmonitor.app.data.repository.DeviceListState.FAILED -> "Can't reach Vitals"
+        state == com.pcmonitor.app.data.repository.LoadState.LOADED -> "No computers yet"
+        state == com.pcmonitor.app.data.repository.LoadState.FAILED -> "Can't reach Vitals"
         else -> "Loading…"
     }
 }

@@ -21,8 +21,18 @@ data class AlertsUiState(
     val alerts: List<Alert> = emptyList(),
     val filteredAlerts: List<Alert> = emptyList(),
     val currentFilter: AlertFilter = AlertFilter.ALL,
-    val unreadCount: Int = 0
+    val unreadCount: Int = 0,
+    val loadState: com.pcmonitor.app.data.repository.LoadState = com.pcmonitor.app.data.repository.LoadState.LOADING
 )
+
+/** Title and line for an empty alert list: only a list that really loaded can say "all normal". */
+fun alertsEmptyText(state: com.pcmonitor.app.data.repository.LoadState, filter: AlertFilter): Pair<String, String> = when (state) {
+    com.pcmonitor.app.data.repository.LoadState.LOADING -> "Loading alerts…" to "Checking with Vitals."
+    com.pcmonitor.app.data.repository.LoadState.FAILED -> "Couldn't load alerts" to "Check your connection. Vitals will try again in a few seconds."
+    com.pcmonitor.app.data.repository.LoadState.LOADED ->
+        if (filter == AlertFilter.ALL) "No alerts" to "Nothing has crossed your limits."
+        else "No alerts in this category" to "Nothing of this kind has crossed your limits."
+}
 
 class AlertsViewModel(
     private val alertRepository: AlertRepository
@@ -35,7 +45,7 @@ class AlertsViewModel(
     // `combine` is not observed: the list only changed when a new alert arrived).
     private val filterFlow = MutableStateFlow(AlertFilter.ALL)
 
-    val uiState: StateFlow<AlertsUiState> = alertRepository.alerts.combine(filterFlow) { alerts, currentFilter ->
+    val uiState: StateFlow<AlertsUiState> = combine(alertRepository.alerts, filterFlow, alertRepository.loadState) { alerts, currentFilter, loadState ->
         val filtered = when (currentFilter) {
             AlertFilter.ALL -> alerts
             AlertFilter.WARNING -> alerts.filter { it.severity == AlertSeverity.WARNING }
@@ -46,7 +56,8 @@ class AlertsViewModel(
             alerts = alerts,
             filteredAlerts = filtered,
             currentFilter = currentFilter,
-            unreadCount = alerts.count { !it.isRead }
+            unreadCount = alerts.count { !it.isRead },
+            loadState = loadState
         )
     }.stateIn(
         scope = viewModelScope,

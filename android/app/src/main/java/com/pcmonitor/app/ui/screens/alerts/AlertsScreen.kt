@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -140,16 +141,22 @@ fun AlertsScreen(
                         .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
+                    val (emptyTitle, emptyLine) = alertsEmptyText(state.loadState, state.currentFilter)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Default.NotificationsOff,
-                            contentDescription = null,
-                            tint = TextDarkGray,
-                            modifier = Modifier.size(52.dp)
-                        )
+                        if (state.loadState == com.pcmonitor.app.data.repository.LoadState.LOADING) {
+                            androidx.compose.material3.CircularProgressIndicator(color = TextDarkGray, modifier = Modifier.size(40.dp))
+                        } else {
+                            Icon(
+                                imageVector = if (state.loadState == com.pcmonitor.app.data.repository.LoadState.FAILED)
+                                    Icons.Default.CloudOff else Icons.Default.NotificationsOff,
+                                contentDescription = null,
+                                tint = TextDarkGray,
+                                modifier = Modifier.size(52.dp)
+                            )
+                        }
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "No alerts in this category",
+                            text = emptyTitle,
                             fontFamily = PixelFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
@@ -158,7 +165,7 @@ fun AlertsScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "All systems functioning normally.",
+                            text = emptyLine,
                             fontFamily = ReadableFontFamily,
                             fontSize = 13.sp,
                             color = TextDarkGray

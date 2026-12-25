@@ -298,7 +298,11 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 if (state.recentAlerts.isEmpty()) {
                     Text(
-                        text = "All quiet. No alerts yet.",
+                        text = when (state.alertsLoadState) {
+                            com.pcmonitor.app.data.repository.LoadState.LOADING -> "Loading alerts…"
+                            com.pcmonitor.app.data.repository.LoadState.FAILED -> "Couldn't load alerts. Check your connection."
+                            com.pcmonitor.app.data.repository.LoadState.LOADED -> "All quiet. No alerts yet."
+                        },
                         fontFamily = ReadableFontFamily,
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

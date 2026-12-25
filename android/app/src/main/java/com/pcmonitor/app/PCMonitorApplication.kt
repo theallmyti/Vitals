@@ -72,7 +72,7 @@ class PCMonitorApplication : Application() {
         CoroutineScope(Dispatchers.Default).launch {
             var lastAt = 0L
             var lastCount = -1
-            var lastState: com.pcmonitor.app.data.repository.DeviceListState? = null
+            var lastState: com.pcmonitor.app.data.repository.LoadState? = null
             // The list state too: "loaded, no computers" must replace "Loading…" even though the
             // (empty) list itself didn't change.
             kotlinx.coroutines.flow.combine(devRepo.devices, devRepo.listState) { list, state -> list to state }
