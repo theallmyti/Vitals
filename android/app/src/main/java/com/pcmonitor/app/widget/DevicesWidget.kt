@@ -17,6 +17,8 @@ import android.view.View
 import android.widget.RemoteViews
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -50,12 +52,22 @@ class DevicesWidget : AppWidgetProvider() {
 
     override fun onEnabled(context: Context) = schedule(context)
 
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_REFRESH) {
+            refreshNow(context)
+            return
+        }
+        super.onReceive(context, intent)
+    }
+
     override fun onDisabled(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
     }
 
     companion object {
         private const val WORK_NAME = "devices_widget_refresh"
+        private const val REFRESH_NOW_WORK = "devices_widget_refresh_now"
+        const val ACTION_REFRESH = "com.pcmonitor.app.widget.REFRESH"
         private const val GREEN = 0xFF15803D.toInt()
         private const val RED = 0xFFB91C1C.toInt()
         private const val GREY = 0xFF94A3B8.toInt()
@@ -68,6 +80,27 @@ class DevicesWidget : AppWidgetProvider() {
 
         private fun signedIn(context: Context) =
             !(context.applicationContext as PCMonitorApplication).userPreferencesRepository.getSessionToken().isNullOrBlank()
+
+        /** The refresh button: say so at once, then fetch through the same worker as the 15-minute job. */
+        fun refreshNow(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(ComponentName(context, DevicesWidget::class.java))
+            val busy = RemoteViews(context.packageName, R.layout.widget_devices)
+            busy.setTextViewText(R.id.widget_summary, "Refreshing…")
+            // Only the hint; if a launcher refuses a partial update, the refresh still runs.
+            ids.forEach { runCatching { manager.partiallyUpdateAppWidget(it, busy) } }
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                REFRESH_NOW_WORK,
+                ExistingWorkPolicy.KEEP, // a second tap while one is running does nothing extra
+                OneTimeWorkRequestBuilder<RefreshWorker>().build()
+            )
+        }
+
+        private fun refreshIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+            context, 1,
+            Intent(context, DevicesWidget::class.java).setAction(ACTION_REFRESH),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         fun schedule(context: Context) {
             val req = PeriodicWorkRequestBuilder<RefreshWorker>(15, TimeUnit.MINUTES).build()
@@ -154,6 +187,7 @@ class DevicesWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_updated, if (more > 0) "+$more more · updated $time" else "Updated $time")
 
             views.setOnClickPendingIntent(R.id.widget_root, openApp(context))
+            views.setOnClickPendingIntent(R.id.widget_refresh, refreshIntent(context))
             return views
         }
 
