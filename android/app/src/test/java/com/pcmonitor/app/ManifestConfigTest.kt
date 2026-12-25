@@ -9,12 +9,19 @@ import java.io.File
  * must be HTTPS-only, so the manifest takes the value from a build-type placeholder.
  * (Unit tests run with the app module as the working directory.)
  */
-class CleartextConfigTest {
+class ManifestConfigTest {
 
     @Test
     fun `manifest takes cleartext from the build type`() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertTrue(manifest.contains("android:usesCleartextTraffic=\"\${usesCleartextTraffic}\""))
+    }
+
+    @Test
+    fun `predictive back is on`() {
+        // Opt-in on SDK 35, the default from 36: the system back gesture shows where it goes.
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        assertTrue(manifest.contains("android:enableOnBackInvokedCallback=\"true\""))
     }
 
     @Test
