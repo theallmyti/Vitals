@@ -205,3 +205,88 @@ test("disk alerts repeat once a day, not every 15 minutes; limits are saved as w
   alerts = await t.query(api.devices.getMyAlerts, { token });
   expect(alerts.filter((a) => a.type === "disk")).toHaveLength(2);
 });
+
+test("offline: a computer silent for 3 minutes gets one alert per outage; back online resets (FR-44, T-31)", async () => {
+  const t = convexTest(schema, modules);
+  const { token, deviceId } = await userWithDevice(t);
+  await push(t, CALM);
+  const offline = async () => (await t.query(api.devices.getMyAlerts, { token })).filter((a) => a.type === "offline");
+
+  vi.advanceTimersByTime(2 * 60_000);
+  await t.mutation(internal.alerts.checkOffline, {});
+  expect(await offline()).toHaveLength(0); // 2 minutes: still online
+
+  vi.advanceTimersByTime(2 * 60_000);
+  await t.mutation(internal.alerts.checkOffline, {});
+  expect(await offline()).toHaveLength(1);
+  expect((await t.run((ctx) => ctx.db.get(deviceId)))?.online).toBe(false);
+
+  vi.advanceTimersByTime(60_000);
+  await t.mutation(internal.alerts.checkOffline, {});
+  expect(await offline()).toHaveLength(1); // still the same outage: no repeat
+
+  await push(t, CALM); // back online
+  expect((await t.run((ctx) => ctx.db.get(deviceId)))?.online).toBe(true);
+  vi.advanceTimersByTime(4 * 60_000);
+  await t.mutation(internal.alerts.checkOffline, {});
+  expect(await offline()).toHaveLength(2); // a new outage alerts again
+});
+
+test("offline: alerts can be turned off account-wide; long-dead computers are marked without an alert", async () => {
+  const t = convexTest(schema, modules);
+  const { token, deviceId } = await userWithDevice(t);
+  await push(t, CALM);
+  await t.mutation(api.devices.updateThresholds, { token, offlineAlerts: false });
+  await expect(t.mutation(api.devices.updateThresholds, { token, deviceId, offlineAlerts: false })).rejects.toThrow(/account-wide/);
+  vi.advanceTimersByTime(4 * 60_000);
+  await t.mutation(internal.alerts.checkOffline, {});
+  expect((await t.query(api.devices.getMyAlerts, { token })).filter((a) => a.type === "offline")).toHaveLength(0);
+  expect((await t.run((ctx) => ctx.db.get(deviceId)))?.online).toBe(false);
+
+  await t.mutation(api.devices.updateThresholds, { token, offlineAlerts: true });
+  await push(t, CALM);
+  vi.advanceTimersByTime(2 * 60 * 60_000); // checked only after 2 hours (e.g. first run after deploy)
+  await t.mutation(internal.alerts.checkOffline, {});
+  expect((await t.query(api.devices.getMyAlerts, { token })).filter((a) => a.type === "offline")).toHaveLength(0);
+  expect((await t.run((ctx) => ctx.db.get(deviceId)))?.online).toBe(false);
+});
+
+test("log export: alertHistory returns this account's alerts for one device since a time; others can't read it", async () => {
+  const t = convexTest(schema, modules);
+  const { token, deviceId } = await userWithDevice(t);
+  const { userId } = await t.run(async (ctx) => ({ userId: (await ctx.db.get(deviceId))!.userId! }));
+  const now = Date.now();
+  await t.run(async (ctx) => {
+    await ctx.db.insert("alerts", { userId, deviceId, type: "cpuTemp", value: 95, threshold: 90, createdAt: now - 8 * 86_400_000, pushed: true });
+    await ctx.db.insert("alerts", { userId, deviceId, type: "offline", value: 4, createdAt: now - 2 * 86_400_000, pushed: true });
+    await ctx.db.insert("alerts", { userId, deviceId, type: "ram", value: 95, threshold: 90, createdAt: now - 1000, pushed: true });
+  });
+  const got = await t.query(api.dashboard.alertHistory, { token, deviceId, sinceMs: now - 7 * 86_400_000 });
+  expect(got.map((a) => a.type)).toEqual(["offline", "ram"]);
+
+  const { token: other } = await t.action(api.auth.signUp, { turnstileToken: "test-token", email: "other@example.com", password: "password two" });
+  await expect(t.query(api.dashboard.alertHistory, { token: other, deviceId, sinceMs: 0 })).rejects.toThrow();
+});
+
+test("history chart: a full week (10k minutes) comes back as at most 2000 points, peaks kept", async () => {
+  const t = convexTest(schema, modules);
+  const { token, deviceId } = await userWithDevice(t);
+  const start = Date.now() - 7 * 86_400_000 + 60_000;
+  await t.run(async (ctx) => {
+    for (let m = 0; m < 10_000; m++) {
+      await ctx.db.insert("summaries", {
+        deviceId, minuteTs: start + m * 60_000,
+        cpuUtilAvg: 10, cpuUtilMax: 20, ramPctAvg: 50, ramPctMax: 55,
+        cpuTempAvg: 50, cpuTempMax: m === 5000 ? 99 : 60,
+      });
+    }
+  });
+  const points = await t.query(api.devices.getDeviceSummaries, { token, deviceId, days: 7 });
+  expect(points.length).toBeLessThanOrEqual(2000);
+  expect(points.length).toBeGreaterThan(1500);
+  expect(Math.max(...points.map((p) => p.cpuTempMax ?? 0))).toBe(99);
+  expect(points.every((p) => p.cpuTempAvg === 50 && p.ramPctAvg === 50)).toBe(true);
+  expect(points.reduce((s, p) => s + ("minutes" in p ? p.minutes : 1), 0)).toBe(10_000);
+  // 30 days asks for the same 7 kept days.
+  expect((await t.query(api.devices.getDeviceSummaries, { token, deviceId, days: 30 })).length).toBe(points.length);
+});

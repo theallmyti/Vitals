@@ -3,6 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { v, ConvexError } from "convex/values";
 import { canView, cleanText, deviceBySecretHash, deviceOs, isDeviceOnline, leaveDevice, removeDeviceData, requireUser, requireUserAndTouch, shareDevice, visibleDevicesOf } from "./model";
 import { isLimited, recordEvent, LIMITS } from "./rateLimit";
+import { DEFAULT_DISK_FREE_PCT, thresholdsFor } from "./alerts";
 
 /**
  * Session-Authenticated Device Management API
@@ -28,6 +29,13 @@ const UNAUTHORIZED = "Unauthorized: device does not belong to session";
 async function viewable(ctx: Pick<QueryCtx, "db">, user: Doc<"users">, deviceId: Id<"devices">) {
   const device = await ctx.db.get(deviceId);
   if (!device || !(await canView(ctx, user, device))) throw new ConvexError(UNAUTHORIZED);
+  return device;
+}
+
+// Limits on a shared computer are the owner's: a viewer gets a clear refusal (not "not found").
+async function ownerOnly(ctx: Pick<QueryCtx, "db">, user: Doc<"users">, deviceId: Id<"devices">) {
+  const device = await viewable(ctx, user, deviceId);
+  if (device.userId !== user._id) throw new ConvexError("Only the computer's owner can change its alert limits.");
   return device;
 }
 
@@ -343,15 +351,20 @@ export const updateThresholds = mutation({
     gpuTempC: v.optional(v.number()),
     ramPct: v.optional(v.number()),
     diskFreePct: v.optional(v.number()),
+    // Account-wide only (sent without deviceId).
+    offlineAlerts: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const user = await requireUserAndTouch(ctx, args.token);
     if (args.diskFreePct !== undefined && !(args.diskFreePct >= 1 && args.diskFreePct <= 90)) {
       throw new ConvexError("disk threshold out of range");
     }
+    if (args.offlineAlerts !== undefined && args.deviceId) {
+      throw new ConvexError("offline alerts are an account-wide setting");
+    }
 
     if (args.deviceId) {
-      await viewable(ctx, user, args.deviceId);
+      await ownerOnly(ctx, user, args.deviceId);
     }
 
     const existing = args.deviceId
@@ -373,6 +386,7 @@ export const updateThresholds = mutation({
     if (args.gpuTempC !== undefined) patch.gpuTempC = Math.round(args.gpuTempC);
     if (args.ramPct !== undefined) patch.ramPct = Math.round(args.ramPct);
     if (args.diskFreePct !== undefined) patch.diskFreePct = Math.round(args.diskFreePct);
+    if (args.offlineAlerts !== undefined) patch.offlineAlerts = args.offlineAlerts;
 
     if (existing) {
       await ctx.db.patch(existing._id, patch);
@@ -398,6 +412,27 @@ export const getThresholds = query({
     const user = await requireUser(ctx, args.token);
 
     if (args.deviceId) {
+      // Shared with this user: show the owner's limits, the ones its alerts use. Read-only.
+      const device = await viewable(ctx, user, args.deviceId);
+      if (device.userId && device.userId !== user._id) {
+        const ownerRow = await ctx.db
+          .query("thresholds")
+          .withIndex("by_user_device", (q) => q.eq("userId", device.userId!).eq("deviceId", device._id))
+          .first();
+        const ownerAccount = await ctx.db
+          .query("thresholds")
+          .withIndex("by_user_device", (q) => q.eq("userId", device.userId!).eq("deviceId", undefined))
+          .first();
+        const t = await thresholdsFor(ctx, device.userId, device._id);
+        const owner = await ctx.db.get(device.userId);
+        return {
+          ...t,
+          diskFreePct: ownerRow?.diskFreePct ?? ownerAccount?.diskFreePct ?? DEFAULT_DISK_FREE_PCT,
+          isCustom: ownerRow !== null,
+          readOnly: true,
+          ownerName: owner?.name ?? owner?.email ?? null,
+        };
+      }
       const custom = await ctx.db
         .query("thresholds")
         .withIndex("by_user_device", (q) =>
@@ -427,7 +462,7 @@ export const resetDeviceThresholds = mutation({
   },
   handler: async (ctx, args) => {
     const user = await requireUserAndTouch(ctx, args.token);
-    await viewable(ctx, user, args.deviceId);
+    await ownerOnly(ctx, user, args.deviceId);
 
     const custom = await ctx.db
       .query("thresholds")
@@ -532,15 +567,57 @@ export const getDeviceSummaries = query({
     const user = await requireUser(ctx, args.token);
     const device = await viewable(ctx, user, args.deviceId);
 
-    const days = args.days ?? 7;
+    // Only 7 days are kept, so a longer range reads the same rows.
+    const days = Math.min(Math.max(args.days ?? 7, 1), 7);
     const sinceMs = Date.now() - days * 24 * 3600 * 1000;
 
-    return await ctx.db
+    const rows = await ctx.db
       .query("summaries")
       .withIndex("by_device_time", (q) =>
         q.eq("deviceId", args.deviceId).gte("minuteTs", sinceMs)
       )
       .order("asc")
       .collect();
+    return chartPoints(rows, days);
   },
 });
+
+// History chart: a computer on all week has ~10k minutes, over Convex's 8192-item limit for a
+// returned array, so the screen showed "no data". Above HISTORY_MAX_POINTS the minutes are merged
+// into equal time buckets: averages averaged, peaks kept as the maximum.
+const HISTORY_MAX_POINTS = 2000;
+type SummaryRow = Doc<"summaries">;
+export function chartPoints(rows: SummaryRow[], days: number) {
+  if (rows.length <= HISTORY_MAX_POINTS) return rows;
+  const stepMs = Math.ceil((days * 24 * 60) / HISTORY_MAX_POINTS) * 60_000;
+  const mean = (xs: (number | undefined)[]) => {
+    const v = xs.filter((x): x is number => x !== undefined);
+    return v.length ? Math.round((v.reduce((s, x) => s + x, 0) / v.length) * 10) / 10 : undefined;
+  };
+  const max = (xs: (number | undefined)[]) => {
+    const v = xs.filter((x): x is number => x !== undefined);
+    return v.length ? Math.max(...v) : undefined;
+  };
+  const buckets = new Map<number, SummaryRow[]>();
+  for (const r of rows) {
+    const key = Math.floor(r.minuteTs / stepMs) * stepMs;
+    const list = buckets.get(key);
+    if (list) list.push(r);
+    else buckets.set(key, [r]);
+  }
+  return [...buckets.entries()].map(([minuteTs, b]) => ({
+    deviceId: b[0].deviceId,
+    minuteTs,
+    cpuUtilAvg: mean(b.map((r) => r.cpuUtilAvg))!,
+    cpuUtilMax: max(b.map((r) => r.cpuUtilMax))!,
+    ramPctAvg: mean(b.map((r) => r.ramPctAvg))!,
+    ramPctMax: max(b.map((r) => r.ramPctMax))!,
+    cpuTempAvg: mean(b.map((r) => r.cpuTempAvg)),
+    cpuTempMax: max(b.map((r) => r.cpuTempMax)),
+    gpuTempMax: max(b.map((r) => r.gpuTempMax)),
+    gpuUtilAvg: mean(b.map((r) => r.gpuUtilAvg)),
+    batteryPct: b[b.length - 1].batteryPct,
+    // Minutes merged into this point: the app adds them up for "Total uptime".
+    minutes: b.length,
+  }));
+}

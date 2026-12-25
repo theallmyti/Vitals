@@ -93,6 +93,22 @@ class DeviceDetailsViewModel(
         }
     }
 
+    var shareCode by androidx.compose.runtime.mutableStateOf<com.pcmonitor.app.data.model.ShareCode?>(null)
+        private set
+    var shareCodeBusy by androidx.compose.runtime.mutableStateOf(false)
+        private set
+
+    fun createShareCode() {
+        if (shareCodeBusy) return
+        shareCodeBusy = true
+        viewModelScope.launch {
+            deviceRepository.createShareCode(deviceId)
+                .onSuccess { shareCode = it; sharesError = null }
+                .onFailure { sharesError = it.message }
+            shareCodeBusy = false
+        }
+    }
+
     fun removeShare(userId: String) {
         viewModelScope.launch {
             deviceRepository.removeShare(deviceId, userId)

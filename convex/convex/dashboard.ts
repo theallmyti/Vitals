@@ -86,6 +86,24 @@ export const history = query({
   },
 });
 
+// Log export (app): this account's alerts for one device since `sinceMs`, oldest first. Readings
+// come from `history`, a day per call. Alerts removed with "Clear all" are gone and not included.
+export const alertHistory = query({
+  args: { token: v.string(), deviceId: v.id("devices"), sinceMs: v.number() },
+  handler: async (ctx, args) => {
+    if (!Number.isFinite(args.sinceMs) || args.sinceMs < 0) {
+      throw new ConvexError("invalid sinceMs");
+    }
+    const user = await requireUser(ctx, args.token);
+    await viewableDevice(ctx, user, args.deviceId);
+    return await ctx.db
+      .query("alerts")
+      .withIndex("by_user_time", (q) => q.eq("userId", user._id).gte("createdAt", args.sinceMs))
+      .filter((q) => q.eq(q.field("deviceId"), args.deviceId))
+      .take(5000);
+  },
+});
+
 // Keep live data flowing for this device for the next 30 s (docs/Flow.md §4).
 export const setViewer = mutation({
   args: { token: v.string(), deviceId: v.id("devices") },

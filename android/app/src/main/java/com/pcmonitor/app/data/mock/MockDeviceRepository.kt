@@ -54,6 +54,8 @@ class MockDeviceRepository(
     // Initial state is strictly empty to guarantee multi-tenant tenant isolation
     private val _devices = MutableStateFlow<List<Device>>(emptyList())
     override val devices: StateFlow<List<Device>> = _devices.asStateFlow()
+    private val _listState = MutableStateFlow(com.pcmonitor.app.data.repository.DeviceListState.LOADING)
+    override val listState: StateFlow<com.pcmonitor.app.data.repository.DeviceListState> = _listState.asStateFlow()
 
     private val repositoryScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private var simulationJob: Job? = null
@@ -93,11 +95,13 @@ class MockDeviceRepository(
                         activeUserEmail = ""
                         activeDeviceId = ""
                         _devices.value = emptyList()
+                        _listState.value = com.pcmonitor.app.data.repository.DeviceListState.LOADING
                     } else {
                         if (activeUserEmail != cleanEmail) {
                             Log.i(TAG, "User session switched to $cleanEmail. Clearing previous devices and fetching fresh list.")
                             activeUserEmail = cleanEmail
                             _devices.value = emptyList()
+                            _listState.value = com.pcmonitor.app.data.repository.DeviceListState.LOADING
                             activeDeviceId = ""
                             fetchDevicesFromConvex()
                         }
@@ -233,15 +237,26 @@ class MockDeviceRepository(
                     newDevices.add(device.copy(hardwareStats = device.gate(stats)))
                 }
                 _devices.value = newDevices
+                _listState.value = com.pcmonitor.app.data.repository.DeviceListState.LOADED
                 // Only a device whose screen is open is "active"; the lists stay live through
                 // setViewerAll instead of always streaming the first device.
                 if (newDevices.none { it.id == activeDeviceId }) {
                     activeDeviceId = ""
                 }
                 Log.i(TAG, "Fetched ${newDevices.size} devices for user $activeUserEmail. Active device: $activeDeviceId")
+            } else {
+                markListFailed()
             }
         } catch (e: Exception) {
             Log.d(TAG, "Device discovery query failed: ${e.message}")
+            markListFailed()
+        }
+    }
+
+    // A failed refresh after a good one keeps the list it has; only a first load can fail.
+    private fun markListFailed() {
+        if (_listState.value != com.pcmonitor.app.data.repository.DeviceListState.LOADED) {
+            _listState.value = com.pcmonitor.app.data.repository.DeviceListState.FAILED
         }
     }
 
@@ -368,7 +383,9 @@ class MockDeviceRepository(
                 httpClient.newCall(req).execute().use { resp ->
                     val env = JSONObject(resp.body?.string() ?: "{}")
                     if (env.optString("status") != "success") {
-                        throw Exception("Couldn't reach the server. Try again.")
+                        // A ConvexError's own text is meant for people ("Only the owner can...").
+                        val data = env.opt("errorData")
+                        throw Exception((data as? String)?.takeIf { it.isNotBlank() } ?: "Couldn't reach the server. Try again.")
                     }
                     env.opt("value")
                 }
@@ -391,6 +408,25 @@ class MockDeviceRepository(
 
     override suspend fun removeShare(deviceId: String, userId: String): Result<Unit> =
         convexCall("mutation", "devices:removeDeviceShare", JSONObject().put("deviceId", deviceId).put("userId", userId)).map { }
+
+    override suspend fun createShareCode(deviceId: String): Result<com.pcmonitor.app.data.model.ShareCode> =
+        convexCall("mutation", "sharing:createShareCode", JSONObject().put("deviceId", deviceId)).mapCatching { v ->
+            val o = v as? JSONObject ?: throw Exception("Couldn't make a code. Try again.")
+            com.pcmonitor.app.data.model.ShareCode(o.optString("code"), o.optLong("expiresAt"))
+        }
+
+    override suspend fun redeemShareCode(code: String): Result<com.pcmonitor.app.data.model.ShareRedeemed> =
+        convexCall("mutation", "sharing:redeemShareCode", JSONObject().put("code", code)).mapCatching { v ->
+            val o = v as? JSONObject ?: throw Exception("Couldn't check the code. Try again.")
+            if (!o.optBoolean("ok")) throw Exception(o.optString("error").ifBlank { "That code didn't work." })
+            refresh() // show the new computer straight away
+            com.pcmonitor.app.data.model.ShareRedeemed(
+                deviceId = o.optString("deviceId"),
+                name = o.optString("name"),
+                ownerName = if (o.isNull("ownerName")) null else o.optString("ownerName"),
+                alreadyShared = o.optBoolean("alreadyShared"),
+            )
+        }
 
     override suspend fun refresh() {
         // After a cold start (widget worker) the session collector may not have set the user yet.
@@ -581,8 +617,12 @@ class MockDeviceRepository(
             }
         }
 
-        // Evaluate hardware thresholds in real-time and fire heads-up notifications
-        if (liveStats != null && context != null && userPreferencesRepository != null) {
+        // Evaluate hardware thresholds in real-time and fire heads-up notifications. Not for a
+        // computer shared with this account: its limits are the owner's, and the server already
+        // pushes its alerts at those limits (this phone only knows its own).
+        // Unknown device (list not loaded yet): don't guess whose limits apply.
+        val ownDevice = _devices.value.find { it.id == queriedId }?.let { !it.shared } == true
+        if (liveStats != null && context != null && userPreferencesRepository != null && ownDevice) {
             try {
                 val cpuLimit = userPreferencesRepository.getDeviceCpuThreshold(queriedId).first()
                 val gpuLimit = userPreferencesRepository.getDeviceGpuThreshold(queriedId).first()
@@ -599,7 +639,7 @@ class MockDeviceRepository(
                         context = context,
                         deviceId = queriedId,
                         title = "$devName · RAM High",
-                        message = "RAM usage is ${ramPct.toInt()}% (exceeds ${ramLimit.toInt()}% threshold)"
+                        message = "Memory utilization is above ${Math.round(ramLimit)}%"
                     )
                     Log.w(TAG, "Hardware Alert triggered: RAM $ramPct% > $ramLimit%")
                 }
@@ -612,7 +652,7 @@ class MockDeviceRepository(
                         context = context,
                         deviceId = queriedId,
                         title = "$devName · CPU High",
-                        message = "CPU package temperature is ${cpuTemp.toInt()}°C (exceeds ${cpuLimit.toInt()}°C threshold)"
+                        message = "CPU temperature is ${Math.round(cpuTemp)}°C, above your ${Math.round(cpuLimit)}°C limit"
                     )
                     Log.w(TAG, "Hardware Alert triggered: CPU $cpuTemp°C > $cpuLimit°C")
                 }
@@ -625,7 +665,7 @@ class MockDeviceRepository(
                         context = context,
                         deviceId = queriedId,
                         title = "$devName · GPU High",
-                        message = "GPU temperature is ${gpuTemp.toInt()}°C (exceeds ${gpuLimit.toInt()}°C threshold)"
+                        message = "GPU temperature is ${Math.round(gpuTemp)}°C, above your ${Math.round(gpuLimit)}°C limit"
                     )
                     Log.w(TAG, "Hardware Alert triggered: GPU $gpuTemp°C > $gpuLimit°C")
                 }
@@ -739,7 +779,8 @@ class MockDeviceRepository(
                 swapTotalMb = (swapTotalGb * 1024.0).toLong(),
                 speedMhz = ramObj.optInt("speedMhz", 0),
                 type = ramObj.optString("type", ""),
-                topProcesses = topProcsList
+                topProcesses = topProcsList,
+                reportedPercent = ramObj.optDouble("usedPct", 0.0).toFloat()
             )
         } else RamStats()
 

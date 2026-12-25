@@ -199,7 +199,13 @@ fun PCMonitorNavGraph(
             AddDeviceScreen(
                 onBack = { navController.popBackStack() },
                 onScanQrClick = { navController.navigate(Screen.QRScan.route) },
-                onEnterCodeClick = { navController.navigate(Screen.ManualPairing.route) }
+                onEnterCodeClick = { navController.navigate(Screen.ManualPairing.route) },
+                onRedeemShareCode = { code -> app.deviceRepository.redeemShareCode(code) },
+                onShared = { id ->
+                    navController.navigate(Screen.DeviceDetails.createRoute(id)) {
+                        popUpTo(Screen.AddDevice.route) { inclusive = true }
+                    }
+                }
             )
         }
 

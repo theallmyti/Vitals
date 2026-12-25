@@ -63,6 +63,12 @@ class DevicesWidget : AppWidgetProvider() {
         private fun devicesOf(context: Context) =
             (context.applicationContext as PCMonitorApplication).deviceRepository.devices.value
 
+        private fun listStateOf(context: Context) =
+            (context.applicationContext as PCMonitorApplication).deviceRepository.listState.value
+
+        private fun signedIn(context: Context) =
+            !(context.applicationContext as PCMonitorApplication).userPreferencesRepository.getSessionToken().isNullOrBlank()
+
         fun schedule(context: Context) {
             val req = PeriodicWorkRequestBuilder<RefreshWorker>(15, TimeUnit.MINUTES).build()
             WorkManager.getInstance(context)
@@ -114,7 +120,7 @@ class DevicesWidget : AppWidgetProvider() {
             val worst = devices.firstOrNull { it.problem() != null }
             val online = devices.count { it.isOnline }
             val (text, color) = when {
-                devices.isEmpty() -> "Loading…" to GREY
+                devices.isEmpty() -> WidgetEmpty.short(signedIn(context), listStateOf(context)) to GREY
                 worst != null -> "${worst.name} · ${worst.problem()}" to 0xFFF87171.toInt()
                 online < devices.size -> "$online of ${devices.size} online" to 0xFFFDBA74.toInt()
                 else -> "All ${devices.size} online" to 0xFF86EFAC.toInt()
@@ -138,12 +144,7 @@ class DevicesWidget : AppWidgetProvider() {
 
             views.setImageViewBitmap(R.id.widget_title, pixelText(context, "VITALS", 11f, 0xFFFACC15.toInt()))
             views.setViewVisibility(R.id.widget_empty, if (devices.isEmpty()) View.VISIBLE else View.GONE)
-            // Empty list right after a cold start usually means "still loading", not "signed out".
-            val signedIn = !(context.applicationContext as PCMonitorApplication).userPreferencesRepository.getSessionToken().isNullOrBlank()
-            views.setTextViewText(
-                R.id.widget_empty,
-                if (signedIn) "Loading your computers…" else "Open Vitals and sign in to see your computers here."
-            )
+            views.setTextViewText(R.id.widget_empty, WidgetEmpty.long(signedIn(context), listStateOf(context)))
             views.setTextViewText(R.id.widget_summary, summary(devices))
             val more = devices.size - cards
             // The time of the newest reading shown, not of this redraw: in the background the
@@ -276,5 +277,28 @@ class DevicesWidget : AppWidgetProvider() {
                 Result.retry()
             }
         }
+    }
+}
+
+/**
+ * What the widget says when it has no computers to show. "Loading" only while the first answer
+ * for this account is on its way; afterwards an empty list really means none (e.g. a viewer
+ * whose access was removed), and a failed first load says so instead of loading forever.
+ */
+internal object WidgetEmpty {
+    fun long(signedIn: Boolean, state: com.pcmonitor.app.data.repository.DeviceListState): String = when {
+        !signedIn -> "Open Vitals and sign in to see your computers here."
+        state == com.pcmonitor.app.data.repository.DeviceListState.LOADED ->
+            "No computers yet. Open Vitals → Add device to pair one, or type a share code."
+        state == com.pcmonitor.app.data.repository.DeviceListState.FAILED ->
+            "Couldn't reach Vitals. It will try again soon."
+        else -> "Loading your computers…"
+    }
+
+    fun short(signedIn: Boolean, state: com.pcmonitor.app.data.repository.DeviceListState): String = when {
+        !signedIn -> "Sign in to Vitals"
+        state == com.pcmonitor.app.data.repository.DeviceListState.LOADED -> "No computers yet"
+        state == com.pcmonitor.app.data.repository.DeviceListState.FAILED -> "Can't reach Vitals"
+        else -> "Loading…"
     }
 }

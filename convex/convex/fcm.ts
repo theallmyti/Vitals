@@ -138,6 +138,8 @@ export const dispatchAlertPush = internalAction({
     }
 
     const alert = details.alert;
+    // "your" limit only for the owner: on a shared computer the limits are the owner's.
+    const limitOwner = details.shared ? "the" : "your";
     const deviceName = details.deviceName;
 
     let title = "Vitals Alert";
@@ -146,19 +148,23 @@ export const dispatchAlertPush = internalAction({
     switch (alert.type) {
       case "cpuTemp":
         title = `${deviceName} · CPU Temperature High`;
-        body = `CPU temperature is ${Math.round(alert.value ?? 0)}°C, above your ${Math.round(alert.threshold ?? 0)}°C limit`;
+        body = `CPU temperature is ${Math.round(alert.value ?? 0)}°C, above ${limitOwner} ${Math.round(alert.threshold ?? 0)}°C limit`;
         break;
       case "gpuTemp":
         title = `${deviceName} · GPU Temperature High`;
-        body = `GPU temperature is ${Math.round(alert.value ?? 0)}°C, above your ${Math.round(alert.threshold ?? 0)}°C limit`;
+        body = `GPU temperature is ${Math.round(alert.value ?? 0)}°C, above ${limitOwner} ${Math.round(alert.threshold ?? 0)}°C limit`;
         break;
       case "ram":
         title = `${deviceName} · RAM Usage High`;
         body = `Memory utilization is above ${Math.round(alert.threshold ?? 0)}%`;
         break;
+      case "offline":
+        title = `${deviceName} · Offline`;
+        body = `No data for ${Math.max(3, Math.round(alert.value ?? 3))} minutes. It may be turned off, asleep or disconnected. You can turn these alerts off in Alert settings.`;
+        break;
       case "disk":
         title = `${deviceName} · Low Disk Space (${alert.drive ?? "Drive"})`;
-        body = `Free space is below ${Math.round(alert.threshold ?? 0)}% (only ${Math.round(alert.value ?? 0)}% left). You can change this in Alert settings.`;
+        body = `Free space is below ${Math.round(alert.threshold ?? 0)}% (only ${Math.round(alert.value ?? 0)}% left).${details.shared ? "" : " You can change this in Alert settings."}`;
         break;
     }
 
@@ -193,16 +199,20 @@ export const dispatchAlertPush = internalAction({
   },
 });
 
-// Test action to send a ping push notification to the user's phone right now
-export const testPushToAll = action({
+// Sends a test push to every registered phone of every user. Internal: only the deployment owner
+// can run it (`npx convex run fcm:testPushToAll`). It used to be public, so anyone could spam
+// every user's phone. Users test their own phones with `sendTestPush`.
+type PushTestResult = { success: boolean; message: string; deliveredTo?: number; totalDevices?: number };
+
+export const testPushToAll = internalAction({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<PushTestResult> => {
     const sa = getServiceAccount();
     if (!sa) {
       throw new Error("FCM_SERVICE_ACCOUNT_JSON is not configured in Convex environment");
     }
 
-    const allTokens = await ctx.runQuery(internal.alerts.getAllPushTokens, {});
+    const allTokens: { fcmToken: string }[] = await ctx.runQuery(internal.alerts.getAllPushTokens, {});
     if (!allTokens || allTokens.length === 0) {
       return { success: false, message: "No registered phone tokens found in database. Make sure you open the app once while logged in." };
     }
@@ -236,13 +246,13 @@ export const sendTestPush = action({
   args: {
     token: v.string(), // user session token
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<PushTestResult> => {
     const sa = getServiceAccount();
     if (!sa) {
       throw new Error("FCM_SERVICE_ACCOUNT_JSON is not configured in Convex environment");
     }
 
-    const userDetails = await ctx.runQuery(internal.alerts.getUserPushTokens, { sessionToken: args.token });
+    const userDetails: { tokens: string[] } | null = await ctx.runQuery(internal.alerts.getUserPushTokens, { sessionToken: args.token });
     if (!userDetails || userDetails.tokens.length === 0) {
       return { success: false, message: "No registered phone tokens found for your user account. Open the Vitals app once while signed in to register your device." };
     }

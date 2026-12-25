@@ -5,7 +5,7 @@
 // Devices are enrolled exclusively through the pairing flow (pairing.ts).
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
-import { cleanText, deviceBySecretHash, removeDeviceData } from "./model";
+import { cleanText, deviceBySecretHash, LIVE_FRESH_MS, removeDeviceData } from "./model";
 import { LATEST_AGENT_VERSION, isUnsupported } from "./versions";
 import { currentAgentVersion } from "./releases";
 import { RETENTION_MS } from "./summaries";
@@ -259,6 +259,51 @@ async function storeSummary(ctx: MutationCtx, deviceId: Id<"devices">, minuteTs:
   }
 }
 
+// Widget freshness: live readings (pushLatest) arrive only while someone watches, so with the
+// app closed `latest` kept the numbers from the last time it was open, sometimes hours old, and
+// the widget and Home showed them as current. When no live reading came in for LIVE_FRESH_MS,
+// each summary refreshes `latest` with the minute's averages. Per-core lists and top processes
+// are dropped instead of kept stale; the next live reading fills them again. RAM detail keeps the
+// total and gets used/free from the minute's %: the app (1.1.11 and older) computes RAM % from it.
+function ramDetailAt(detail: Infer<typeof ramDetail> | undefined, pct: number) {
+  if (!detail || !(detail.total > 0)) return undefined;
+  const used = Math.round(detail.total * pct) / 100;
+  return { ...detail, used, free: Math.round((detail.total - used) * 100) / 100 };
+}
+
+async function refreshLatestFromSummary(ctx: MutationCtx, deviceId: Id<"devices">, s: SummaryFields, now: number) {
+  const existing = await ctx.db
+    .query("latest")
+    .withIndex("by_device", (q) => q.eq("deviceId", deviceId))
+    .unique();
+  if (existing && now - existing.ts < LIVE_FRESH_MS) return; // live data is fresher
+  const oldDisks = new Map((existing?.disks ?? []).map((d) => [d.name, d]));
+  const disks = s.disks
+    ? s.disks.map((d) => ({
+        name: d.name,
+        freeGB: d.freeGB,
+        totalGB: oldDisks.get(d.name)?.totalGB ?? (d.freePct > 0 ? Math.round((d.freeGB * 100) / d.freePct) : d.freeGB),
+      }))
+    : existing?.disks;
+  const row = {
+    deviceId,
+    ts: now,
+    cpu: { util: s.cpuUtilAvg, packageTemp: s.cpuTempAvg },
+    ram: { usedPct: s.ramPctAvg, detail: ramDetailAt(existing?.ram.detail, s.ramPctAvg) },
+    disks,
+    uptimeSec: existing?.uptimeSec,
+    usage: existing?.usage,
+    battery: existing?.battery && s.batteryPct !== undefined ? { ...existing.battery, pct: s.batteryPct } : existing?.battery,
+    gpu:
+      existing?.gpu && s.gpuTempMax !== undefined
+        ? { ...existing.gpu, temp: s.gpuTempMax, util: s.gpuUtilAvg ?? existing.gpu.util }
+        : existing?.gpu,
+    pi: existing?.pi,
+  };
+  if (existing) await ctx.db.replace(existing._id, row);
+  else await ctx.db.insert("latest", row);
+}
+
 // Every 60 s, always: the minute's averages and peaks (docs/Architecture.md §2.2, FR-30).
 // `minuteTs` from the agent is ignored (its clock may be wrong); kept so older agents still work.
 export const pushSummary = mutation({
@@ -275,7 +320,8 @@ export const pushSummary = mutation({
       throw new ConvexError("summary sent too soon");
     }
     await storeSummary(ctx, device._id, serverMinute(now), summary);
-    await ctx.db.patch(device._id, { lastSeenAt: now, lastSummaryAt: now });
+    await ctx.db.patch(device._id, { lastSeenAt: now, lastSummaryAt: now, online: true });
+    await refreshLatestFromSummary(ctx, device._id, summary, now);
     await evaluateSummary(ctx, device, summary);
   },
 });
@@ -333,8 +379,14 @@ export const pushSummaries = mutation({
       stored++;
       if (!newestStored || minute >= newestStored.minute) newestStored = { minute, summary };
     }
-    await ctx.db.patch(device._id, { lastSeenAt: now, lastSummaryAt: now });
-    if (newestStored) await evaluateSummary(ctx, device, newestStored.summary);
+    await ctx.db.patch(device._id, { lastSeenAt: now, lastSummaryAt: now, online: true });
+    if (newestStored) {
+      // A backlog from an old outage must not be shown as the current reading.
+      if (newest - newestStored.minute <= 2 * MINUTE_MS) {
+        await refreshLatestFromSummary(ctx, device._id, newestStored.summary, now);
+      }
+      await evaluateSummary(ctx, device, newestStored.summary);
+    }
     return { stored, skipped, tooSoon: false };
   },
 });

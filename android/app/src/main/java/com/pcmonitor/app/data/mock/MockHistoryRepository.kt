@@ -25,6 +25,7 @@ class MockHistoryRepository(
         val token = userPreferencesRepository?.getSessionToken() ?: ""
 
         val entries = mutableListOf<HistoryEntry>()
+        var minutes = 0L
 
         if (deviceId.isNotBlank() && token.isNotBlank()) {
             withContext(Dispatchers.IO) {
@@ -49,6 +50,8 @@ class MockHistoryRepository(
                                     val cpuUtil = item.optDouble("cpuUtilAvg", 0.0).toFloat()
 
                                     entries.add(HistoryEntry(ts, cpuTemp, gpuTemp, ramPct, cpuUtil))
+                                    // A week comes back merged into ~6-minute points.
+                                    minutes += item.optInt("minutes", 1)
                                 }
                             }
                         }
@@ -62,7 +65,7 @@ class MockHistoryRepository(
         val avgCpu = if (entries.isNotEmpty()) entries.map { it.cpuTemp }.filter { it > 0f }.let { if (it.isNotEmpty()) it.average().toFloat() else 0f } else 0f
         val maxCpu = if (entries.isNotEmpty()) entries.map { it.cpuTemp }.maxOrNull() ?: 0f else 0f
         val avgRam = if (entries.isNotEmpty()) entries.map { it.ramUsagePercent }.filter { it > 0f }.let { if (it.isNotEmpty()) it.average().toFloat() else 0f } else 0f
-        val uptimeSec = if (entries.isNotEmpty()) (entries.size * 60).toLong() else 0L
+        val uptimeSec = minutes * 60
 
         return HistorySummary(
             deviceId = deviceId,

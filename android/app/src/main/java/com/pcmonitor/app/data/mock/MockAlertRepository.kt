@@ -147,19 +147,21 @@ class MockAlertRepository(
             val deviceId = obj.optString("deviceId")
             // The server sends only the device id: name it from the user's device list.
             val devName = obj.optString("deviceName").ifBlank { nameFor(deviceId) }
+            // Shared with this account: the limits are the owner's, not "yours".
+            val whose = if (deviceRepository.devices.value.find { it.id == deviceId }?.shared == true) "the" else "your"
 
             val (severity, category, title, description) = when (type) {
                 "cpuTemp" -> Quadruple(
                     AlertSeverity.CRITICAL,
                     AlertCategory.CPU_TEMP,
                     "CPU Temperature Critical",
-                    "CPU temperature is ${Math.round(value)}°C, above your ${Math.round(threshold)}°C limit."
+                    "CPU temperature is ${Math.round(value)}°C, above $whose ${Math.round(threshold)}°C limit."
                 )
                 "gpuTemp" -> Quadruple(
                     AlertSeverity.WARNING,
                     AlertCategory.GPU_TEMP,
                     "GPU Temperature High",
-                    "GPU temperature is ${Math.round(value)}°C, above your ${Math.round(threshold)}°C limit."
+                    "GPU temperature is ${Math.round(value)}°C, above $whose ${Math.round(threshold)}°C limit."
                 )
                 "ram" -> Quadruple(
                     AlertSeverity.WARNING,
@@ -177,7 +179,7 @@ class MockAlertRepository(
                     AlertSeverity.OFFLINE,
                     AlertCategory.DEVICE_OFFLINE,
                     "Device Offline",
-                    "Monitored device is unreachable."
+                    "No data for ${maxOf(3, Math.round(value))} minutes. It may be turned off, asleep or disconnected."
                 )
                 else -> Quadruple(
                     AlertSeverity.INFO,

@@ -40,6 +40,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pcmonitor.app.ui.components.RetroLineChart
+import com.pcmonitor.app.ui.components.RetroButton
+import com.pcmonitor.app.ui.components.RetroButtonVariant
+import com.pcmonitor.app.data.export.ExportFormat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import com.pcmonitor.app.ui.components.RetroTopBar
 import com.pcmonitor.app.ui.theme.ArcadeYellow
 import com.pcmonitor.app.ui.theme.CreamBackground
@@ -271,6 +278,93 @@ fun HistoryScreen(
                     SummaryRow(label = "Total Uptime", value = uptimeStr)
                 }
             }
+
+            Spacer(modifier = Modifier.height(20.dp))
+            ExportLogCard(viewModel = viewModel, deviceName = currentDevice?.name)
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+/** Download the last 7 days (per-minute readings + this device's alerts) and save it as a file. */
+@Composable
+private fun ExportLogCard(viewModel: HistoryViewModel, deviceName: String?) {
+    val context = LocalContext.current
+    // One "Save as" launcher per file type: the type is fixed when a launcher is created.
+    val launchers = ExportFormat.values().associateWith { format ->
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(format.mime)) { uri ->
+            viewModel.finishExport(context.contentResolver, uri)
+        }
+    }
+    val pending = viewModel.pendingExport
+    LaunchedEffect(pending) {
+        if (pending != null) launchers.getValue(pending.format).launch(pending.name)
+    }
+
+    Text(
+        text = "Export Log",
+        fontFamily = PixelFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        color = ArcadeYellow
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(CreamBackground)
+            .border(2.dp, CreamBorder, RoundedCornerShape(10.dp))
+            .padding(16.dp)
+    ) {
+        Text(
+            text = "Last 7 days of ${deviceName ?: "this computer"}: a reading per minute (CPU, RAM, temperatures, free space) and its alerts. Alerts you cleared are not included.",
+            fontFamily = ReadableFontFamily,
+            fontSize = 12.sp,
+            color = CreamText,
+            lineHeight = 16.sp
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ExportFormat.values().forEach { format ->
+                val selected = viewModel.exportFormat == format
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (selected) PixelGreen else Color(0xFFEADFC9))
+                        .border(1.dp, if (selected) PixelGreen else CreamBorder, RoundedCornerShape(6.dp))
+                        .clickable(enabled = !viewModel.exportBusy) { viewModel.exportFormat = format }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = format.label,
+                        fontFamily = PixelFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) Color.White else CreamText
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        RetroButton(
+            text = if (viewModel.exportBusy) "Exporting…" else "Export ${viewModel.exportFormat.label}",
+            onClick = { viewModel.prepareExport(context.cacheDir) },
+            variant = RetroButtonVariant.Secondary,
+            enabled = !viewModel.exportBusy && deviceName != null,
+            modifier = Modifier.fillMaxWidth()
+        )
+        viewModel.exportStatus?.let {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = it,
+                fontFamily = ReadableFontFamily,
+                fontSize = 12.sp,
+                color = if (viewModel.exportFailed) Color(0xFFB91C1C) else Color(0xFF15803D),
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }

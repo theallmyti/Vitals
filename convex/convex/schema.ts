@@ -55,6 +55,18 @@ export default defineSchema({
 
   // Extra accounts that can see a computer besides its owner (devices.userId). Added when someone
   // pairs a computer that already belongs to another account; the owner can remove them.
+  // Share codes (sharing.ts): the owner makes one, another account types it to get access.
+  // Single use, 24 hours; deleted with the device and by the daily cleanup once expired.
+  shareInvites: defineTable({
+    deviceId: v.id("devices"),
+    ownerId: v.id("users"),
+    code: v.string(),
+    expiresAt: v.number(),
+  })
+    .index("by_code", ["code"])
+    .index("by_device", ["deviceId"])
+    .index("by_expires", ["expiresAt"]),
+
   deviceShares: defineTable({
     deviceId: v.id("devices"),
     userId: v.id("users"),
@@ -86,7 +98,9 @@ export default defineSchema({
   })
     .index("by_secretHash", ["secretHash"])
     .index("by_user", ["userId"])
-    .index("by_user_hostname", ["userId", "hostname"]),
+    .index("by_user_hostname", ["userId", "hostname"])
+    // Offline check (alerts.checkOffline): devices still marked online, oldest first.
+    .index("by_online_seen", ["online", "lastSeenAt"]),
 
   // Open pairing codes (docs/Flow.md §3). Confirmed rows keep the device link for the agent.
   pairingRequests: defineTable({
@@ -173,6 +187,8 @@ export default defineSchema({
     ramPct: v.optional(v.number()),
     // Alert when a drive has less than this % free (default for drives without their own row).
     diskFreePct: v.optional(v.number()),
+    // Offline alerts (FR-44). Account-wide row only; missing means on.
+    offlineAlerts: v.optional(v.boolean()),
   })
     .index("by_user", ["userId"])
     .index("by_device", ["deviceId"])

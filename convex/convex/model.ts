@@ -225,6 +225,12 @@ export async function removeDeviceData(ctx: MutationCtx, device: Doc<"devices">)
     .collect()) {
     await ctx.db.delete(s._id);
   }
+  for (const i of await ctx.db
+    .query("shareInvites")
+    .withIndex("by_device", (q) => q.eq("deviceId", device._id))
+    .collect()) {
+    await ctx.db.delete(i._id);
+  }
   await ctx.db.delete(device._id);
   await ctx.scheduler.runAfter(0, internal.summaries.deleteForDevice, { deviceId: device._id });
 }
